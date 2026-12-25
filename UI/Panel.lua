@@ -10,7 +10,7 @@
 -- Character frame shows, the panel the first time it opens. Switching phase or list
 -- repaints the same slot buttons; frames are never rebuilt.
 --
--- Pure parts, tested offline: Panel.SlotView, Panel.ListLabel, Panel.PhaseLabel.
+-- Pure parts, tested offline: Panel.SlotView, Panel.ListLabel, Panel.SpecLabel, Panel.PhaseLabel.
 
 local addonName, ns = ...
 local L = ns.L
@@ -42,7 +42,8 @@ local NAME_WIDTH = 132
 local ROW_HEIGHT = 44
 local PADDING = 14
 local DROPDOWN_TOP = 28
-local PHASE_DROPDOWN_WIDTH = 100
+local PHASE_DROPDOWN_WIDTH = 90
+local SPEC_DROPDOWN_WIDTH = 100
 local ROLE_DROPDOWN_WIDTH = 60
 local HEADER_HEIGHT = 66
 local WEAPON_ROW_HEIGHT = 52
@@ -112,6 +113,17 @@ function Panel.ListLabel(list, treeName, role)
     return label
 end
 
+-- The Spec dropdown's text for a SpecChoices entry (GB-165): the client's own tree name,
+-- the data's English one where the client gives none; a spec that shares its tree with
+-- another (Shockadin, Feral Tank) has its own L.SPEC_<spec> name.
+function Panel.SpecLabel(entry, treeName)
+    if entry.spec == ns.Lists.CUSTOM_SPEC then return L.SPEC_CUSTOM end
+    local own = entry.sharesTree and rawget(L, "SPEC_" .. entry.spec)
+    if own then return own end
+    if treeName and treeName ~= "" then return treeName end
+    return entry.treeName or entry.spec
+end
+
 -- A data set may name its phases itself (Era: Warcraft Logs groups "Phase 1-2" and
 -- "Phase 3-4", GB-101); otherwise "Pre-Raid" or "Phase N".
 function Panel.PhaseLabel(phase)
@@ -122,7 +134,7 @@ function Panel.PhaseLabel(phase)
     return string.format(L.PHASE, phase)
 end
 
-local frame, tab, phaseDropdown, listDropdown, roleDropdown
+local frame, tab, phaseDropdown, specDropdown, listDropdown, roleDropdown
 local PlaceTab
 local slotButtons = {}
 
@@ -853,17 +865,25 @@ local function Create()
     end)
     phaseDropdown.button:SetPoint("TOPLEFT", PADDING - margin, -DROPDOWN_TOP)
 
-    local listWidth = WIDTH - PADDING * 2 - PHASE_DROPDOWN_WIDTH - ROLE_DROPDOWN_WIDTH - 12 + margin * 2
+    specDropdown = ns.Dropdown.Create(frame, SPEC_DROPDOWN_WIDTH + margin * 2, function(spec)
+        ns.Lists:SelectSpec(spec)
+        Panel:Refresh()
+    end)
+    specDropdown.button:SetPoint("LEFT", phaseDropdown.button, "RIGHT", 6 - margin * 2, 0)
+
+    local listWidth = WIDTH - PADDING * 2 - PHASE_DROPDOWN_WIDTH - SPEC_DROPDOWN_WIDTH - ROLE_DROPDOWN_WIDTH
+        - 18 + margin * 2
     frame.listWidths = { withPhase = listWidth, alone = listWidth + PHASE_DROPDOWN_WIDTH + 6 }
     listDropdown = ns.Dropdown.Create(frame, listWidth, function(id)
         ns.Lists:Select(id)
         Panel:Refresh()
     end)
-    listDropdown.button:SetPoint("LEFT", phaseDropdown.button, "RIGHT", 6 - margin * 2, 0)
+    listDropdown.button:SetPoint("LEFT", specDropdown.button, "RIGHT", 6 - margin * 2, 0)
 
     roleDropdown = ns.Dropdown.Create(frame, ROLE_DROPDOWN_WIDTH + margin * 2, SetRole, L.TOOLTIP_ROLE)
     roleDropdown.button:SetPoint("LEFT", listDropdown.button, "RIGHT", 6 - margin * 2, 0)
-    Panel.phaseDropdown, Panel.listDropdown, Panel.roleDropdown = phaseDropdown, listDropdown, roleDropdown
+    Panel.phaseDropdown, Panel.specDropdown = phaseDropdown, specDropdown
+    Panel.listDropdown, Panel.roleDropdown = listDropdown, roleDropdown
 
     frame.emptyNote = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     frame.emptyNote:SetPoint("TOP", 0, -HEADER_HEIGHT + 14)
@@ -993,20 +1013,19 @@ PlaceTab = function()
     tab:SetChecked(open)
 end
 
--- Without phases (Retail, or a client with no guide data yet) the phase dropdown hides
--- and the list dropdown takes its place and width.
+-- Without phases (Retail, or a client with no guide data yet) the phase dropdown hides,
+-- the spec dropdown takes its place and the list dropdown its width.
 local function LayoutDropdowns(withPhases)
     local margin = ns.Theme.DROPDOWN_MARGIN
     phaseDropdown.button:SetShown(withPhases)
-    local button = listDropdown.button
-    button:ClearAllPoints()
+    local spec = specDropdown.button
+    spec:ClearAllPoints()
     if withPhases then
-        button:SetWidth(frame.listWidths.withPhase)
-        button:SetPoint("LEFT", phaseDropdown.button, "RIGHT", 6 - margin * 2, 0)
+        spec:SetPoint("LEFT", phaseDropdown.button, "RIGHT", 6 - margin * 2, 0)
     else
-        button:SetWidth(frame.listWidths.alone)
-        button:SetPoint("TOPLEFT", PADDING - margin, -DROPDOWN_TOP)
+        spec:SetPoint("TOPLEFT", PADDING - margin, -DROPDOWN_TOP)
     end
+    listDropdown.button:SetWidth(withPhases and frame.listWidths.withPhase or frame.listWidths.alone)
 end
 
 function Panel:Refresh()
@@ -1020,12 +1039,16 @@ function Panel:Refresh()
     LayoutDropdowns(#phaseOptions > 0 and ns.Features.HasPhases)
 
     local current = Lists:Current()
+    local currentSpec = Lists.SpecOf(current)
+    local specOptions = {}
+    for i, entry in ipairs(Lists:SpecChoices()) do
+        specOptions[i] = { value = entry.spec, text = Panel.SpecLabel(entry, entry.tree and ns.Spec:TreeName(entry.tree)) }
+    end
+    specDropdown:SetOptions(specOptions, currentSpec)
+
     local listOptions = {}
-    for i, list in ipairs(Lists:Choices()) do
-        listOptions[i] = {
-            value = list.id,
-            text = Panel.ListLabel(list, ns.Spec:TreeName(list.tree) or list.treeName, Lists:RoleOf(list.id)),
-        }
+    for i, list in ipairs(Lists:ChoicesFor(currentSpec)) do
+        listOptions[i] = { value = list.id, text = Panel.ListLabel(list, nil, Lists:RoleOf(list.id)) }
     end
     for _, action in ipairs(Panel.ListActions(current)) do listOptions[#listOptions + 1] = action end
     listDropdown:SetOptions(listOptions, current and current.id)

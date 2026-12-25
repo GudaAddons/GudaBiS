@@ -55,6 +55,49 @@ return function(T, H)
         return nil
     end
 
+    T.case("spec dropdown: specs in tree order; picking one shows its lists, MS unchanged", function()
+        local ns = H.Boot()
+        H.Slash("")
+        local ms = ns.Lists:MainSpec().id
+        local specs, lastTree = {}, 0
+        for _, row in ipairs(MenuRows(ns.Panel.specDropdown)) do
+            local list = ns.Lists:ChoicesFor(row.value)[1]
+            T.ok(list.tree >= lastTree, "tree order: " .. row.value)
+            lastTree = list.tree
+            specs[row.value] = row
+        end
+        T.ok(specs.PALADIN_RETRIBUTION ~= nil, "Retribution offered")
+        specs.PALADIN_RETRIBUTION:Click()
+        T.eq(ns.Lists:Current().spec, "PALADIN_RETRIBUTION", "shown")
+        T.eq(ns.Lists:Current().id, ns.Lists:ChoicesFor("PALADIN_RETRIBUTION")[1].id, "its first list")
+        T.eq(ns.Lists:MainSpec().id, ms, "MS unchanged")
+        for _, row in ipairs(MenuRows(ns.Panel.listDropdown)) do
+            if not row.action then
+                T.eq(ns.Lists:Get(row.value).spec, "PALADIN_RETRIBUTION", "only Retribution lists")
+                T.eq(row.text.shownText:find("Retribution", 1, true), nil, "no tree name in the list menu")
+            end
+        end
+        T.noErrors()
+    end)
+
+    T.case("spec dropdown: custom lists are an entry of their own, last", function()
+        local ns = H.Boot()
+        local before = ns.Lists:SpecChoices()
+        T.ok(before[#before].spec ~= ns.Lists.CUSTOM_SPEC, "none yet")
+        local custom = ns.Lists:CreateCustom("Mine")
+        H.Slash("")
+        local choices = ns.Lists:SpecChoices()
+        local last = choices[#choices]
+        T.eq(last.spec, ns.Lists.CUSTOM_SPEC, "custom last")
+        T.eq(ns.Panel.SpecLabel(last), "Custom lists", "label")
+        T.eq(ns.Lists.SpecOf(ns.Lists:Current()), ns.Lists.CUSTOM_SPEC, "the new list is shown under it")
+        T.eq(#ns.Lists:ChoicesFor(ns.Lists.CUSTOM_SPEC), 1, "only custom lists")
+        T.eq(ns.Lists:ChoicesFor(ns.Lists.CUSTOM_SPEC)[1], custom, "the custom list")
+        ns.Lists:SelectSpec("PALADIN_PROTECTION")
+        T.eq(ns.Lists:Current().spec, "PALADIN_PROTECTION", "back to a guide spec")
+        T.noErrors()
+    end)
+
     T.case("ParseItemID: numbers, item links and Wowhead URLs", function()
         local ns = H.Boot()
         T.eq(ns.Lists.ParseItemID(" 32521 "), 32521, "number")

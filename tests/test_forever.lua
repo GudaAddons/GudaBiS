@@ -192,6 +192,26 @@ return function(T, H)
         T.noErrors()
     end)
 
+    T.case("spec dropdown: specs sharing a tree get their own names; a pick opens Pre-Raid", function()
+        local ns = Forever({ level = 60 })
+        local labels = {}
+        for _, entry in ipairs(ns.Lists:SpecChoices()) do
+            labels[entry.spec] = ns.Panel.SpecLabel(entry, ns.Spec:TreeName(entry.tree))
+        end
+        T.eq(labels.PALADIN_SHOCKADIN, "Shockadin", "own name")
+        T.eq(labels.PALADIN_HOLY, ns.Spec:TreeName(1) or "Holy", "tree name")
+        T.eq(labels.PALADIN_PROTECTION, ns.Spec:TreeName(2) or "Protection", "tree name")
+        ns.Lists:SelectSpec("PALADIN_SHOCKADIN")
+        T.eq(ns.Lists:Current().id, "PALADIN_SHOCKADIN:60:preraid:Alliance", "Pre-Raid")
+        local sets = {}
+        for _, list in ipairs(ns.Lists:ChoicesFor("PALADIN_SHOCKADIN")) do sets[#sets + 1] = list.set end
+        T.eq(table.concat(sets, ","), "Shockadin Pre-Raid,Shockadin Pre-Raid (realistic),Shockadin Tier 1,Shockadin",
+            "the spec's lists")
+        local entry = { spec = "PALADIN_HOLY", tree = 1, treeName = "Holy" }
+        T.eq(ns.Panel.SpecLabel(entry, nil), "Holy", "data's tree name when the client has none")
+        T.noErrors()
+    end)
+
     T.case("Holy comes before Shockadin on the first tab", function()
         local ns = Forever({ level = 60, talentPoints = { 31, 0, 20 } })
         T.eq(ns.Lists:Current().spec, "PALADIN_HOLY", "Holy first")

@@ -183,6 +183,53 @@ function Lists:Current()
     return DefaultGuideList(choices)
 end
 
+-- The panel's Spec dropdown (GB-165): the specs of the selected phase's guide lists, in
+-- their order, then CUSTOM_SPEC when the account has custom lists. Each entry is
+-- { spec, tree, sharesTree }: sharesTree when another spec in the menu has the same
+-- talent tree (Holy and Shockadin), so the tree name alone cannot name it.
+Lists.CUSTOM_SPEC = "custom"
+
+function Lists:SpecChoices()
+    local out, bySpec, byTree = {}, {}, {}
+    for _, list in ipairs(ClassLists(self:Phase())) do
+        if not bySpec[list.spec] then
+            local entry = { spec = list.spec, tree = list.tree, treeName = list.treeName }
+            bySpec[list.spec] = entry
+            out[#out + 1] = entry
+            local first = byTree[list.tree]
+            if first then
+                first.sharesTree, entry.sharesTree = true, true
+            else
+                byTree[list.tree] = entry
+            end
+        end
+    end
+    if next(Customs()) then out[#out + 1] = { spec = Lists.CUSTOM_SPEC } end
+    return out
+end
+
+function Lists.SpecOf(list)
+    if not list then return nil end
+    return list.custom and Lists.CUSTOM_SPEC or list.spec
+end
+
+-- The lists the List dropdown offers for a spec: its guide lists in the selected phase,
+-- or the custom lists for CUSTOM_SPEC.
+function Lists:ChoicesFor(spec)
+    local out = {}
+    for _, list in ipairs(self:Choices()) do
+        if Lists.SpecOf(list) == spec then out[#out + 1] = list end
+    end
+    return out
+end
+
+-- Picking a spec shows its first list (Pre-Raid at level 60 on Forever); it changes what
+-- the panel shows only, never MS or OS (features §5).
+function Lists:SelectSpec(spec)
+    local first = self:ChoicesFor(spec)[1]
+    if first then self:Select(first.id) end
+end
+
 function Lists:Select(id)
     local selection = Selection()
     if selection then selection.list = id end
