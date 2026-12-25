@@ -73,9 +73,11 @@ end
 
 -- WoW: Forever answers C_SpecializationInfo.GetSpecializationInfo without a spec (author,
 -- 2026-11-11: list names showed as "BiS, BiS" with no tree name), or for the first tree
--- with a spec named after the class (author, 2026-12-25: "Paladin" instead of Holy), so
--- the talent-tab API is asked when it gives nothing or the class's name. Returns the
--- spec ID (the tab index on the classic API), its name and the points spent, or nil.
+-- with a spec named after the class (author, 2026-12-25: 1486 "Paladin" instead of Holy),
+-- so the talent-tab API is asked when it gives nothing or the class's name. Forever has
+-- no talent-tab API, so there it is nil and labels fall back to the data's treeName.
+-- Returns the spec ID (the tab index on the classic API), its name and the points
+-- spent, or nil.
 function Compat.TalentTree(tree)
     local api = C_SpecializationInfo
     if api and api.GetSpecializationInfo then

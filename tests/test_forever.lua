@@ -198,6 +198,13 @@ return function(T, H)
         end
         T.eq(labels.PALADIN_HOLY, "Holy", "Spec dropdown")
         T.eq(ns.Spec:ActiveTree(), 2, "points from the talent tabs")
+        _G.GetTalentTabInfo = nil
+        T.eq(ns.Spec:TreeName(1), nil, "Forever has no talent-tab API (author, 2026-12-25)")
+        for _, entry in ipairs(ns.Lists:SpecChoices()) do
+            if entry.spec == "PALADIN_HOLY" then
+                T.eq(ns.Panel.SpecLabel(entry, ns.Spec:TreeName(entry.tree)), "Holy", "the data's tree name")
+            end
+        end
         T.noErrors()
     end)
 
