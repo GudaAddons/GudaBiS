@@ -181,6 +181,26 @@ return function(T, H)
         T.noErrors()
     end)
 
+    T.case("a C_SpecializationInfo answer named after the class is not a tree: the talent tab names it", function()
+        local ns = Forever({ level = 60 })
+        _G.C_SpecializationInfo.GetSpecializationInfo = function(tree)
+            if tree == 1 then return 1451, "Paladin", "", 0, nil, nil, 0 end
+        end
+        local tabs = { { "Holy", 0 }, { "Protection", 31 }, { "Retribution", 5 } }
+        _G.GetTalentTabInfo = function(i)
+            local tab = tabs[i]
+            if tab then return 800 + i, tab[1], "", 0, tab[2] end
+        end
+        T.eq(ns.Spec:TreeName(1), "Holy", "not the class name")
+        local labels = {}
+        for _, entry in ipairs(ns.Lists:SpecChoices()) do
+            labels[entry.spec] = ns.Panel.SpecLabel(entry, ns.Spec:TreeName(entry.tree))
+        end
+        T.eq(labels.PALADIN_HOLY, "Holy", "Spec dropdown")
+        T.eq(ns.Spec:ActiveTree(), 2, "points from the talent tabs")
+        T.noErrors()
+    end)
+
     T.case("with no tree name from the client, the list is labelled with the data's tree name", function()
         local ns = Forever({ level = 60 })
         _G.C_SpecializationInfo.GetSpecializationInfo = function() return nil end
