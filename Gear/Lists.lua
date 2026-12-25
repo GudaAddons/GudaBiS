@@ -149,16 +149,17 @@ local function DefaultGuideList(choices, skipID)
 end
 
 -- On level-cap data a saved guide list ID names one bracket, but what the character
--- chose is the spec and list ("Feral Tank"): that choice carries to the same list in
--- the bracket in use (code review, 2026-11-11: MS stayed on Level 20 at level 55).
+-- chose is the spec ("Feral Tank"): that choice carries to the spec's first list in the
+-- bracket in use (code review, 2026-11-11: MS stayed on Level 20 at level 55), which at
+-- level 60 is Pre-Raid, not the leveling list (GB-164).
 -- Custom lists, and lists on phase data the player picks by hand, are kept as they are.
--- Nil when the bracket has no such list.
+-- Nil when the bracket has no list for the spec.
 function Lists:InCurrentBracket(list)
     if not list or list.custom or not ByLevel() then return list end
     local phase = self:Phase()
     if list.phase == phase then return list end
     for _, other in ipairs(ClassLists(phase)) do
-        if other.spec == list.spec and other.set == list.set then return other end
+        if other.spec == list.spec then return other end
     end
     return nil
 end

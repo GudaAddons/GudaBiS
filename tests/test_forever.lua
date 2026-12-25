@@ -59,22 +59,26 @@ return function(T, H)
         T.noErrors()
     end)
 
-    T.case("the chosen list and MS/OS carry to the same lists in the next bracket", function()
+    T.case("the chosen list and MS/OS carry to the spec's first list in the next bracket", function()
         local ns = Forever({ level = 18, class = "DRUID", talentPoints = { 0, 31, 0 } })
         ns.Lists:Select("DRUID_FERAL_TANK:20:Alliance")
         ns.Lists:ToggleRole("ms", "DRUID_FERAL_TANK:20:Alliance")
         ns.Lists:ToggleRole("os", "DRUID_RESTORATION:20:Alliance")
+        LevelUp(45)
+        T.eq(ns.Lists:Current().id, "DRUID_FERAL_TANK:50:Alliance", "still Feral Tank")
+        T.eq(ns.Lists:MainSpec().id, "DRUID_FERAL_TANK:50:Alliance", "MS in the new bracket")
+        T.eq(ns.Lists:OffSpec().id, "DRUID_RESTORATION:50:Alliance", "OS in the new bracket")
+        T.eq(ns.Lists:RoleOf("DRUID_FERAL_TANK:50:Alliance"), "ms", "labelled MS")
         LevelUp(55)
-        T.eq(ns.Lists:Current().id, "DRUID_FERAL_TANK:60:Alliance", "still Feral Tank")
-        T.eq(ns.Lists:MainSpec().id, "DRUID_FERAL_TANK:60:Alliance", "MS in the new bracket")
-        T.eq(ns.Lists:OffSpec().id, "DRUID_RESTORATION:60:Alliance", "OS in the new bracket")
-        T.eq(ns.Lists:RoleOf("DRUID_FERAL_TANK:60:Alliance"), "ms", "labelled MS")
+        T.eq(ns.Lists:Current().id, "DRUID_FERAL_TANK:60:preraid:Alliance", "Pre-Raid at 60, not leveling")
+        T.eq(ns.Lists:MainSpec().id, "DRUID_FERAL_TANK:60:preraid:Alliance", "MS at 60")
+        T.eq(ns.Lists:OffSpec().id, "DRUID_RESTORATION:60:preraid:Alliance", "OS at 60")
         T.noErrors()
     end)
 
     T.case("each faction sees its own lists only", function()
         local ns = Forever({ level = 60, faction = "Horde" })
-        T.eq(ns.Lists:Current().id, "PALADIN_PROTECTION:60:Horde", "Horde list")
+        T.eq(ns.Lists:Current().id, "PALADIN_PROTECTION:60:preraid:Horde", "Horde list")
         for _, list in ipairs(ns.Data:ForClass("PALADIN", 60, "Horde")) do
             T.ok(list.faction == nil or list.faction == "Horde", "no Alliance list: " .. list.id)
         end
@@ -85,12 +89,77 @@ return function(T, H)
         local ns = Forever()
         local shared = 0
         for _, list in ipairs(ns.Data:All()) do
-            if list.alts[11] and list.items[12] then
+            if not list.order and list.alts[11] and list.items[12] then
                 T.ok(list.alts[12] == list.alts[11], "same table: " .. list.id)
                 shared = shared + 1
             end
+            for _, slot in ipairs({ 12, 14 }) do
+                if list.alts[slot - 1] and list.items[slot] then
+                    T.ok(list.alts[slot] ~= nil, "second slot has alternatives: " .. list.id)
+                end
+            end
         end
         T.ok(shared > 0, "pairs with alternatives exist")
+        T.noErrors()
+    end)
+
+    T.case("level 60 opens Pre-Raid, then Pre-Raid (realistic), Tier 1 and the leveling list", function()
+        local ns = Forever({ level = 60 })
+        T.eq(ns.Lists:Current().id, "PALADIN_PROTECTION:60:preraid:Alliance", "Pre-Raid by default")
+        T.eq(ns.Lists:MainSpec().id, "PALADIN_PROTECTION:60:preraid:Alliance", "MS too")
+        local sets = {}
+        for _, list in ipairs(ns.Data:ForClass("PALADIN", 60, "Alliance")) do
+            if list.spec == "PALADIN_PROTECTION" then sets[#sets + 1] = list.set end
+        end
+        T.eq(table.concat(sets, ","), "Pre-Raid,Pre-Raid (realistic),Tier 1,BiS", "menu order")
+        T.noErrors()
+    end)
+
+    T.case("below 60 the bracket has only the leveling list", function()
+        local ns = Forever({ level = 50 })
+        for _, list in ipairs(ns.Data:ForClass("PALADIN", 50, "Alliance")) do
+            T.ok(list.order == nil, "no level-60 set: " .. list.id)
+        end
+        T.eq(ns.Lists:Current().id, "PALADIN_PROTECTION:50:Alliance", "leveling list")
+        T.noErrors()
+    end)
+
+    T.case("a pick of Tier 1 at 60 is kept", function()
+        local ns = Forever({ level = 60 })
+        ns.Lists:Select("PALADIN_PROTECTION:60:tier1:Alliance")
+        T.eq(ns.Lists:Current().id, "PALADIN_PROTECTION:60:tier1:Alliance", "kept")
+        T.noErrors()
+    end)
+
+    T.case("the level-60 sets carry enchants and their own ring alternatives", function()
+        local ns = Forever()
+        local sets, enchanted = 0, 0
+        for _, list in ipairs(ns.Data:All()) do
+            if list.order then
+                sets = sets + 1
+                if list.enchants and next(list.enchants) then enchanted = enchanted + 1 end
+                for slot in pairs(list.enchants or {}) do
+                    T.ok(list.items[slot] ~= nil, "enchant on a listed slot: " .. list.id)
+                end
+                for _, alt in ipairs(list.alts[11] or {}) do
+                    T.ok(alt ~= list.items[12], "other ring not an alternative: " .. list.id)
+                end
+            else
+                T.ok(list.enchants == nil, "leveling lists have no enchants: " .. list.id)
+            end
+        end
+        T.eq(sets, 180, "3 sets x 30 specs x 2 factions")
+        T.ok(enchanted > 0, "enchants present")
+        T.noErrors()
+    end)
+
+    T.case("Survival melee is a list of its own on the Survival tree", function()
+        local ns = Forever({ level = 60 })
+        local melee = ns.Data:Get("HUNTER_SURVIVAL_MELEE:60:tier1:Alliance")
+            or ns.Data:Get("HUNTER_SURVIVAL_MELEE:60:tier1")
+        T.ok(melee ~= nil, "listed")
+        T.eq(melee.tree, 3, "Survival tree")
+        T.eq(melee.set, "Melee Tier 1", "named")
         T.noErrors()
     end)
 

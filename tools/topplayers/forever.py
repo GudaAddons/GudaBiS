@@ -12,11 +12,22 @@ each item (source_type "Quest (Horde)" / "Quest (Alliance)" marks a faction's qu
 There are no phases on Forever: the level caps 20-60 are the addon's phases, and the
 addon picks the one that fits the character's level (author, 2026-11-11).
 
+Since the raids opened (2026-12-09) a page also has level-60 sets: bisList["t1"],
+["pre-raid"] and ["pre-raid-realistic"], each with gear[slot] = ranked [{id, ...}]
+(slots "finger 1", "weapon", "off hand" ...), enchants[slot] = {id} (spell IDs, the
+same as enchantsData's id), and t1 sometimes a legendary = {id}. They become more
+lists in the level-60 bracket, Pre-Raid first, which the addon opens by default (GB-164).
+
 Rules (author, 2026-11-11):
 - the site's order is the rank: #1 is the slot's item, every other item an alternative
-- rings and trinkets: #1 and #2 fill the pair, both slots share the rest
+- leveling lists' rings and trinkets: #1 and #2 fill the pair, both slots share the
+  rest; the sets rank each slot of a pair apart, so each keeps its own alternatives,
+  without the item picked for the other slot
 - no off hand when the main hand's #1 is two-handed (GB-155)
-- no enchants, gems or source text
+- the level-60 sets carry their enchants; no gems or source text (GB-164)
+- a set's legendary is its slot's first alternative, never #1 (GB-164)
+- not read (GB-164): delta, pinned, realisticPinned, simmed, offHandOptions (other off
+  hands to pair with the weapon), note.swaps (situational swaps)
 - a spec and level cap with any one-faction item becomes one list per faction, each
   without the other faction's items (the addon offers a list only to its faction)
 
@@ -61,6 +72,7 @@ SPECS = {
     "beast-mastery-hunter": ("HUNTER_BEASTMASTERY", 1, "BiS"),
     "marksmanship-hunter": ("HUNTER_MARKSMANSHIP", 2, "BiS"),
     "survival-hunter": ("HUNTER_SURVIVAL", 3, "BiS"),
+    "survival-melee-hunter": ("HUNTER_SURVIVAL_MELEE", 3, "Melee"),
     "arcane-mage": ("MAGE_ARCANE", 1, "BiS"),
     "fire-mage": ("MAGE_FIRE", 2, "BiS"),
     "frost-mage": ("MAGE_FROST", 3, "BiS"),
@@ -85,13 +97,40 @@ SPECS = {
     "protection-warrior": ("WARRIOR_PROTECTION", 3, "BiS"),
 }
 
-# Site slot -> INVSLOT numbers; a pair gets #1 and #2.
+ARMOR_SLOTS = {
+    "head": 1, "neck": 2, "shoulder": 3, "back": 15, "chest": 5, "wrist": 9, "hands": 10,
+    "waist": 6, "legs": 7, "feet": 8,
+}
+
+# A leveling list's slot -> INVSLOT numbers; a pair gets #1 and #2.
 SLOTS = {
-    "head": (1,), "neck": (2,), "shoulder": (3,), "back": (15,), "chest": (5,),
-    "wrist": (9,), "hands": (10,), "waist": (6,), "legs": (7,), "feet": (8,),
+    **{name: (slot,) for name, slot in ARMOR_SLOTS.items()},
     "finger": (11, 12), "trinket": (13, 14),
     "main-hand": (16,), "off-hand": (17,), "ranged": (18,),
 }
+
+# A level-60 set's slot -> INVSLOT; the pairs are ranked one slot at a time.
+SET_SLOTS = {
+    **ARMOR_SLOTS, "finger 1": 11, "finger 2": 12, "trinket 1": 13, "trinket 2": 14,
+    "weapon": 16, "off hand": 17, "ranged": 18,
+}
+PAIRS = ((11, 12), (13, 14))
+
+# gearData's slot -> INVSLOT, to place a legendary (every value the pages use).
+GEAR_SLOTS = {
+    **ARMOR_SLOTS, "finger": 11, "trinket": 13, "two-hand": 16, "one-hand": 16, "main hand": 16,
+    "off hand": 17, "held in off-hand": 17, "ranged": 18, "relic": 18, "thrown": 18,
+}
+
+# The level-60 sets (GB-164): site key, list name, ID tag, and order in the bracket.
+# Data sorts a spec's lists by order, and the first is the default: Pre-Raid (author,
+# 2026-12-25). The leveling list has no order and comes last.
+GEAR_SETS = (
+    ("pre-raid", "Pre-Raid", "preraid", 1),
+    ("pre-raid-realistic", "Pre-Raid (realistic)", "realistic", 2),
+    ("t1", "Tier 1", "tier1", 3),
+)
+GEAR_SET_PHASE = 60
 
 FACTIONS = ("Alliance", "Horde")
 
@@ -109,8 +148,8 @@ TREE_NAMES = {
     "WARRIOR": ("Arms", "Fury", "Protection"),
 }
 
-FIELD_ORDER = ["id", "spec", "class", "tree", "treeName", "phase", "set", "faction", "url", "updated",
-               "items", "alts"]
+FIELD_ORDER = ["id", "spec", "class", "tree", "treeName", "phase", "set", "order", "faction", "url",
+               "updated", "items", "enchants", "alts"]
 
 
 class SourceError(Exception):
@@ -231,38 +270,147 @@ def slots_for(cap, keep, two_handed=frozenset()):
     return items, alts
 
 
-def lists_for(slug, context, updated):
-    """The lists of one spec page's pageContext."""
-    key, tree, set_name = SPECS[slug]
+def make_keep(factions, faction):
+    """keep(id): whether a list for faction (None: both) may hold the item."""
+    def keep(item):
+        owner = factions.get(item)
+        return isinstance(item, int) and (faction is None or owner is None or owner == faction)
+    return keep
+
+
+def faction_lists(ids, factions, build):
+    """build(faction, keep) once per faction when ids hold a one-faction item, else once
+    for both factions; the entries it makes, empty ones left out."""
+    split = any(i in factions for i in ids)
+    made = (build(faction, make_keep(factions, faction)) for faction in (FACTIONS if split else (None,)))
+    return [entry for entry in made if entry]
+
+
+def list_entry(slug, phase, tag, faction, updated, **fields):
+    """One list's fields; its ID is SPEC:phase[:tag][:faction]."""
+    key, tree, _ = SPECS[slug]
+    cls = key.split("_")[0]
+    parts = [key, str(phase)] + ([tag] if tag else []) + ([faction] if faction else [])
+    return {"id": ":".join(parts), "spec": key, "class": cls, "tree": tree,
+            "treeName": TREE_NAMES[cls][tree - 1], "phase": phase, "faction": faction,
+            "url": PAGE.format(slug=slug), "updated": updated, **fields}
+
+
+def set_ids(gear_set):
+    """Every item ID a level-60 set names, its legendary included."""
+    ids = {entry.get("id") for ranked in (gear_set.get("gear") or {}).values() for entry in ranked}
+    legendary = (gear_set.get("legendary") or {}).get("id")
+    if legendary:
+        ids.add(legendary)
+    return ids
+
+
+def place_legendary(items, alts, legendary, slot, report):
+    """Put the legendary first among its slot's alternatives, never #1: when the site ranks
+    it #1, its next item takes the slot. Reported when the list cannot take it."""
+    ranked = [i for i in [items.get(slot)] + alts.get(slot, []) if i and i != legendary]
+    if slot not in items or not ranked:
+        report.append(f"legendary {legendary} left out: no other item in its slot ({slot})")
+        return
+    items[slot] = ranked[0]
+    alts[slot] = [legendary] + ranked[1:]
+
+
+def set_slots(gear_set, keep, two_handed, legendary_slot, known_enchants, report):
+    """items, alts and enchants by INVSLOT from one level-60 set; keep(id) filters.
+
+    Each slot's first kept item is its pick and the rest its alternatives, the legendary
+    first among them (place_legendary). A ring's or trinket's alternatives leave out the
+    item picked for the other slot of the pair. The second slot's alternatives are left
+    out when they equal the first's (Data's pairsShareAlts gives it the first slot's
+    table), and written as an empty table when only the first slot has any, so Data
+    does not give it the first slot's. The off hand and its enchant go when the main
+    hand is two-handed (GB-155). Enchants the list cannot carry are reported.
+    """
+    items, alts = {}, {}
+    for site_slot, ranked in (gear_set.get("gear") or {}).items():
+        slot = SET_SLOTS.get(site_slot)
+        if slot is None:
+            raise SourceError(f"unknown set slot {site_slot!r}")
+        ids = [i for i in unique([entry.get("id") for entry in ranked]) if keep(i)]
+        if ids:
+            items[slot] = ids[0]
+            alts[slot] = ids[1:]
+    legendary = (gear_set.get("legendary") or {}).get("id")
+    if legendary and keep(legendary):
+        place_legendary(items, alts, legendary, legendary_slot(legendary), report)
+    for first, second in PAIRS:
+        for slot, other in ((first, second), (second, first)):
+            if slot in alts and other in items:
+                alts[slot] = [i for i in alts[slot] if i != items[other]]
+        if alts.get(second) == alts.get(first) or not (alts.get(first) or alts.get(second)):
+            alts.pop(second, None)
+    dropped = set()
+    if items.get(16) in two_handed and 17 in items:
+        del items[17]
+        alts.pop(17, None)
+        dropped.add(17)
+    alts = {slot: ids for slot, ids in alts.items() if ids or (slot in (12, 14) and alts.get(slot - 1))}
+    enchants = {}
+    for site_slot, enchant in (gear_set.get("enchants") or {}).items():
+        slot = SET_SLOTS.get(site_slot)
+        spell = (enchant or {}).get("id")
+        name = (enchant or {}).get("name")
+        if slot in dropped:
+            continue
+        if slot not in items:
+            report.append(f"enchant {spell} ({name}) left out: no item in {site_slot}")
+        elif not isinstance(spell, int) or (known_enchants and spell not in known_enchants):
+            report.append(f"enchant {spell} ({name}) left out: not in enchantsData")
+        else:
+            enchants[slot] = spell
+    return items, alts, enchants
+
+
+def lists_for(slug, context, updated, report=None):
+    """The lists of one spec page's pageContext; report collects what was left out."""
+    report = [] if report is None else report
+    key, _, set_name = SPECS[slug]
     bis = context.get("bisList") or {}
     caps = bis.get("caps") or {}
     expected_class = key.split("_")[0].lower()
     if (bis.get("class") or "").lower() != expected_class:
         raise SourceError(f"{slug}: page is for class {bis.get('class')!r}")
-    factions = item_factions(context.get("gearData") or [])
-    two_handed = two_handers(context.get("gearData") or [])
+    gear_data = context.get("gearData") or []
+    factions = item_factions(gear_data)
+    two_handed = two_handers(gear_data)
     out = []
     for phase in PHASES:
         cap = caps.get(str(phase))
         if not cap:
             continue
-        ids = {i for ranked in cap.values() for i in ranked}
-        split = any(i in factions for i in ids)
-        for faction in (FACTIONS if split else (None,)):
-            def keep(item, faction=faction):
-                owner = factions.get(item)
-                return owner is None or faction is None or owner == faction
+
+        def leveling(faction, keep, cap=cap, phase=phase):
             items, alts = slots_for(cap, keep, two_handed)
-            if not items:
-                continue
-            list_id = f"{key}:{phase}" + (f":{faction}" if faction else "")
-            out.append({
-                "id": list_id, "spec": key, "class": key.split("_")[0], "tree": tree,
-                "treeName": TREE_NAMES[key.split("_")[0]][tree - 1],
-                "phase": phase, "set": set_name, "faction": faction,
-                "url": PAGE.format(slug=slug), "updated": updated,
-                "items": items, "alts": alts,
-            })
+            return items and list_entry(slug, phase, None, faction, updated,
+                                        set=set_name, items=items, alts=alts)
+        out += faction_lists({i for ranked in cap.values() for i in ranked}, factions, leveling)
+
+    gear = {item["id"]: item for item in gear_data if "id" in item}
+    known_enchants = {item.get("id") for item in context.get("enchantsData") or []}
+
+    def legendary_slot(item_id):
+        return GEAR_SLOTS.get((gear.get(item_id) or {}).get("slot"))
+
+    for site_key, title, tag, order in GEAR_SETS:
+        gear_set = bis.get(site_key)
+        if not gear_set:
+            continue
+        name = title if set_name == "BiS" else f"{set_name} {title}"
+        notes = []
+
+        def level_60(faction, keep, gear_set=gear_set, name=name, tag=tag, order=order, notes=notes):
+            items, alts, enchants = set_slots(gear_set, keep, two_handed, legendary_slot,
+                                              known_enchants, notes)
+            return items and list_entry(slug, GEAR_SET_PHASE, tag, faction, updated, set=name,
+                                        order=order, items=items, alts=alts, enchants=enchants)
+        out += faction_lists(set_ids(gear_set), factions, level_60)
+        report += sorted({f"{slug} {site_key}: {note}" for note in notes})
     return out
 
 
@@ -273,9 +421,12 @@ def render(lists, updated):
         f"-- lists ({updated}). Do not edit by hand: change the tool and rerun it (RULES.md Rule 7).",
         f"-- Phases are level caps ({labels}); the addon picks the one that fits the character's",
         "-- level. Slots are INVSLOT numbers; alts are the site's other items for the slot, in",
-        "-- its order, once per ring and trinket pair (pairsShareAlts: the second slot shares the",
-        "-- first slot's). A list with a faction leaves out the other faction's quest rewards and",
-        "-- PvP gear. A list whose main-hand #1 is two-handed has no off hand.",
+        "-- its order. A ring or trinket pair's second slot without alts shares the first slot's",
+        "-- (pairsShareAlts). A list with a faction leaves out the other faction's quest rewards",
+        "-- and PvP gear. A list whose main-hand #1 is two-handed has no off hand.",
+        f"-- Level {GEAR_SET_PHASE} also has the site's Pre-Raid, Pre-Raid (realistic) and Tier 1 sets, in",
+        "-- that order (order), with enchants (spell IDs) and a legendary as its slot's first",
+        "-- alternative; the first is the addon's default at that level.",
         "",
         "local addonName, ns = ...",
         "",
@@ -321,7 +472,7 @@ def main():
     parser.add_argument("--refresh", action="store_true", help="fetch every page again")
     args = parser.parse_args()
     updated = datetime.date.today().isoformat()
-    lists, fetched, tagged = [], 0, {}
+    lists, fetched, tagged, left_out = [], 0, {}, []
     for slug in sorted(SPECS):
         try:
             context, was_fetched = fetch(slug, args.cache, args.refresh)
@@ -331,7 +482,7 @@ def main():
             fetched += 1
             time.sleep(PAUSE)
         try:
-            made = lists_for(slug, context, updated)
+            made = lists_for(slug, context, updated, left_out)
         except SourceError as error:
             sys.exit(f"error: {error}")
         phases = sorted({entry["phase"] for entry in made})
@@ -347,6 +498,8 @@ def main():
             handle.write(f"{faction}\t{item_id}\t{name}\n")
     counts = {f: sum(1 for v in tagged.values() if v[0] == f) for f in FACTIONS}
     print(f"one-faction items: {counts}; listed in {os.path.normpath(report)}", file=sys.stderr)
+    for line in left_out:
+        print(line, file=sys.stderr)
     out_dir = os.path.join(ROOT, "Data", "Forever")
     os.makedirs(out_dir, exist_ok=True)
     out_path = os.path.join(out_dir, "Lists.lua")

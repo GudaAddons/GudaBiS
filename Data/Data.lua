@@ -2,7 +2,7 @@
 -- Exactly one flavor's Data/<Flavor>/Lists.lua registers here per client. Shared code
 -- reads guide lists only through this module, never the generated table.
 --
--- A list: id ("SPEC:phase:set"), spec, class, specID (nil where unmeasured), tree,
+-- A list: id ("SPEC:phase:set"; Forever "SPEC:cap[:set][:faction]"), spec, class, specID (nil where unmeasured), tree,
 -- phase, set (the guide's tab name), faction (nil = both), url, updated,
 -- items/enchants/gems/alts keyed by INVSLOT. A resistance list has anyPhase = true,
 -- no phase and the id "SPEC:res:set"; it is offered in every phase, after that
@@ -10,9 +10,11 @@
 --
 -- phaseKind "level" (Forever, GB-152): the phases are level caps (20, 30 ... 60), and the
 -- default is the one that fits the character's level (Lists:Phase).
--- pairsShareAlts (Forever): a ring or trinket pair's alternatives are written once, on
--- the pair's first slot (11, 13); the second slot gets the same table here, so every
--- reader still finds alts[slot].
+-- order (Forever, GB-164): a spec's lists in one phase sort by it, lowest first, and a
+-- list without one comes after them; the first is the default (Pre-Raid at level 60).
+-- pairsShareAlts (Forever): a ring or trinket pair whose second slot (12, 14) has no
+-- alternatives of its own gets the first slot's (11, 13) table here, so every reader
+-- still finds alts[slot]; a second slot with its own (the level-60 sets) keeps them.
 
 local addonName, ns = ...
 
@@ -100,17 +102,21 @@ function Data:ForSpec(spec, phase, faction)
 end
 
 -- Every guide list of a class for a phase that `faction` may use, ordered by talent
--- tree, then the phase's lists in tab order before the resistance lists.
+-- tree, then the phase's lists before the resistance lists, then spec, order and ID.
 --
 -- Asked on every loot line in a group (Match, via Lists:MainSpec), so the answer for a
 -- class, phase and faction is worked out once and kept: the data never changes after
 -- it registers. The returned table is shared and read only; copy it to add to it.
 local NONE = {}
 local forClass = {}
+local NO_ORDER = math.huge
 
 local function ListOrder(a, b)
     if a.tree ~= b.tree then return a.tree < b.tree end
     if (a.anyPhase or false) ~= (b.anyPhase or false) then return not a.anyPhase end
+    if a.spec ~= b.spec then return a.spec < b.spec end
+    local orderA, orderB = a.order or NO_ORDER, b.order or NO_ORDER
+    if orderA ~= orderB then return orderA < orderB end
     return a.id < b.id
 end
 

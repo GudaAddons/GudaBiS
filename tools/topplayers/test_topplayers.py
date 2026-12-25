@@ -340,10 +340,82 @@ class ForeverTest(unittest.TestCase):
             self.forever.lists_for("fury-warrior", self.context({"60": {"shirt": [1]}}), "d")
 
     def test_every_site_spec_maps_to_a_class_tab(self):
-        self.assertEqual(len(self.forever.SPECS), 29)
+        self.assertEqual(len(self.forever.SPECS), 30)
         for slug, (key, tree, _) in self.forever.SPECS.items():
             self.assertIn(tree, (1, 2, 3), slug)
             self.assertTrue(slug.endswith("-" + key.split("_")[0].lower()), slug)
+
+    def set_context(self, gear_set, gear=(), enchants=(), cls="warrior"):
+        context = self.context({"60": {"head": [1]}}, gear, cls)
+        context["bisList"]["t1"] = gear_set
+        context["enchantsData"] = [{"id": e} for e in enchants]
+        return context
+
+    @staticmethod
+    def ranked(*ids):
+        return [{"id": i, "alternative": n > 0, "delta": -1} for n, i in enumerate(ids)]
+
+    def test_level_60_sets_become_lists_with_enchants(self):
+        gear_set = {"gear": {"head": self.ranked(1, 2, 3), "finger 1": self.ranked(10, 11, 12),
+                             "finger 2": self.ranked(11, 10, 12), "trinket 1": self.ranked(20, 21, 22),
+                             "trinket 2": self.ranked(21, 20, 22), "weapon": self.ranked(30)},
+                    "enchants": {"head": {"id": 500}, "weapon": {"id": 501}, "legs": {"id": 502},
+                                 "finger 1": {"id": 999}}}
+        left_out = []
+        made = {m["id"]: m for m in self.forever.lists_for(
+            "fury-warrior", self.set_context(gear_set, enchants=(500, 501, 502)), "d", left_out)}
+        entry = made["WARRIOR_FURY:60:tier1"]
+        self.assertEqual((entry["phase"], entry["set"], entry["order"]), (60, "Tier 1", 3))
+        self.assertEqual((entry["items"][1], entry["alts"][1]), (1, [2, 3]))
+        self.assertEqual((entry["items"][11], entry["items"][12]), (10, 11))
+        self.assertEqual(entry["alts"][11], [12], "the other ring's pick is left out")
+        self.assertNotIn(12, entry["alts"], "same alternatives: shared")
+        self.assertEqual(entry["enchants"], {1: 500, 16: 501})
+        self.assertEqual(left_out, ["fury-warrior t1: enchant 502 (None) left out: no item in legs",
+                                    "fury-warrior t1: enchant 999 (None) left out: not in enchantsData"])
+        self.assertNotIn("order", made["WARRIOR_FURY:60"], "leveling list after the sets")
+
+    def test_level_60_set_off_hand_legendary_faction_and_name(self):
+        gear_set = {"gear": {"weapon": self.ranked(30, 31, 32), "off hand": self.ranked(50),
+                             "head": self.ranked(5, 6)},
+                    "enchants": {"off hand": {"id": 600}}, "legendary": {"id": 40}}
+        gear = [{"id": 30, "slot": "two-hand"}, {"id": 40, "slot": "two-hand"},
+                {"id": 5, "source_type": "Quest (Alliance)"}]
+        made = {m["id"]: m for m in self.forever.lists_for(
+            "shockadin-paladin", self.set_context(gear_set, gear, (600,), cls="paladin"), "d")}
+        horde = made["PALADIN_SHOCKADIN:60:tier1:Horde"]
+        self.assertEqual(horde["set"], "Shockadin Tier 1")
+        self.assertEqual(horde["items"][1], 6, "no Alliance quest item")
+        self.assertNotIn(17, horde["items"], "a two-hander takes the off hand")
+        self.assertNotIn(17, horde["enchants"])
+        self.assertEqual(horde["alts"][16], [40, 31, 32], "legendary first, never #1")
+        self.assertEqual(made["PALADIN_SHOCKADIN:60:tier1:Alliance"]["items"][1], 5)
+
+    def test_legendary_ranked_first_moves_down_and_dropped_enchants_stay_quiet(self):
+        gear_set = {"gear": {"weapon": self.ranked(40, 30, 31), "off hand": self.ranked(50),
+                             "trinket 1": self.ranked(20, 21, 22), "trinket 2": self.ranked(21, 20)},
+                    "enchants": {"off hand": {"id": 600}}, "legendary": {"id": 40}}
+        gear = [{"id": 30, "slot": "two-hand"}, {"id": 40, "slot": "two-hand"}]
+        left_out = []
+        entry = self.forever.lists_for("fury-warrior", self.set_context(gear_set, gear, (600,)), "d",
+                                       left_out)[-1]
+        self.assertEqual((entry["items"][16], entry["alts"][16]), (30, [40, 31]), "never #1")
+        self.assertNotIn(17, entry["items"], "the two-hander that took #1 drops the off hand")
+        self.assertEqual(left_out, [], "a dropped off hand's enchant is not reported")
+        self.assertEqual(entry["alts"][14], [], "own empty alternatives: not the first trinket's")
+        self.assertEqual(entry["alts"][13], [22])
+
+    def test_legendary_alone_in_its_slot_is_reported(self):
+        gear_set = {"gear": {"weapon": self.ranked(40)}, "legendary": {"id": 40}}
+        left_out = []
+        entry = self.forever.lists_for("fury-warrior", self.set_context(gear_set, [{"id": 40, "slot": "two-hand"}]),
+                                       "d", left_out)[-1]
+        self.assertEqual(entry["items"][16], 40)
+        self.assertEqual(len(left_out), 1)
+
+    def test_unknown_set_slot_stops_the_build(self):
+        with self.assertRaises(self.forever.SourceError):
+            self.forever.lists_for("fury-warrior", self.set_context({"gear": {"shirt": self.ranked(1)}}), "d")
 
     def test_render_registers_level_phases(self):
         made = self.forever.lists_for("fury-warrior", self.context({"60": {"head": [1, 2]}}), "2026-11-11")
