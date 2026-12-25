@@ -1,8 +1,15 @@
 -- The wishlist toggle other addons' item rows get (GB-072): the GudaBiS shield at the
 -- right end of the row (author, 2026-10-28: on the icon it was too small, and the gold
--- glow drew a square), grey while the item is not on this character's wishlist, in full
--- colour while it is; hovering lights it up. A click adds or removes it; the tooltip
--- says which.
+-- glow drew a square). Its colour says what the item is to this character (GB-169, a
+-- user's ask, 2026-12-26: see at a glance whether a boss drops your BiS), from
+-- Match:Item with owned items included:
+--   gold (the shield's own colours)  on the MS list, BiS or alternative, or a tier token
+--   blue                             on the OS list
+--   pink                             on the wishlist only
+--   grey                             none of these
+-- An item the character already has (Owned:Has) is shown half transparent. Hovering
+-- lights the shield up; the tooltip names the match ("BiS · Tier 1"), says where the
+-- owned copy is, and what a click does: a click adds or removes the wishlist entry.
 --
 -- The integrations (AtlasLoot, ForeverDungeonJournal) reuse their rows, so the toggle is
 -- made once per row, the first time that row shows an item, and placed and repainted on
@@ -21,22 +28,51 @@ local WishToggle = ns:RegisterModule("WishToggle")
 WishToggle.SIZE = 18
 local ICON = ns.Theme.LOGO
 local OFF_ALPHA = 0.6
+local OWNED_ALPHA = 0.5
 local TOOLTIP_COLOR = ns.Theme.BADGE_COLORS.wish
+local TITLE_COLORS = ns.Theme.TITLE_COLORS
+local TINTS = { os = ns.Theme.BADGE_COLORS.os, wish = ns.Theme.BADGE_COLORS.wish }
+local WHITE = { 1, 1, 1 }
 
 local toggles = setmetatable({}, { __mode = "k" })
 
+local function ListOf(match)
+    if match.token then return nil end
+    if match.role == "ms" then return ns.Lists:MainSpec() end
+    if match.role == "os" then return ns.Lists:OffSpec() end
+    return nil
+end
+
 local function PaintState(toggle)
-    local on = ns.Wishlist:Has(toggle.itemID)
-    toggle.icon:SetDesaturated(not on)
-    toggle.icon:SetAlpha((on or toggle.hovered) and 1 or OFF_ALPHA)
-    toggle.on = on
+    local match = ns.Match:Item(toggle.itemID, true)
+    local owned = ns.Owned:Has(toggle.itemID)
+    local tint = match and TINTS[match.role]
+    toggle.icon:SetDesaturated(match == nil or tint ~= nil)
+    local color = tint or WHITE
+    toggle.icon:SetVertexColor(color[1], color[2], color[3])
+    local alpha = match and (owned and OWNED_ALPHA or 1) or OFF_ALPHA
+    toggle.icon:SetAlpha(toggle.hovered and 1 or alpha)
+    toggle.match = match
+    toggle.on = ns.Wishlist:Has(toggle.itemID)
 end
 
 local function ShowTooltip(toggle)
     toggle.hovered = true
     PaintState(toggle)
     GameTooltip:SetOwner(toggle, "ANCHOR_RIGHT")
-    GameTooltip:SetText(toggle.on and L.WISH_REMOVE or L.WISH_ADD)
+    local match = toggle.match
+    if match then
+        local label = ns.Match.Label(match)
+        local list = ListOf(match)
+        if list then label = label .. " · " .. (list.custom and list.name or list.set) end
+        local color = TITLE_COLORS[match.role] or TOOLTIP_COLOR
+        GameTooltip:SetText(label, color[1], color[2], color[3])
+        local text, r, g, b = ns.Owned:Describe(toggle.itemID)
+        if text then GameTooltip:AddLine(text, r, g, b) end
+        GameTooltip:AddLine(toggle.on and L.WISH_REMOVE or L.WISH_ADD, 1, 1, 1)
+    else
+        GameTooltip:SetText(L.WISH_ADD)
+    end
     GameTooltip:Show()
 end
 
@@ -83,11 +119,17 @@ function WishToggle.Hide(owner)
     if toggle then toggle:Hide() end
 end
 
-ns.Events:Register("GBIS_WISHLIST_CHANGED", function()
+-- Shown shields repaint when what they show changes: the wishlist, what the character
+-- has (every bag update, so only shields on screen), the level bracket.
+local function RepaintShown()
     for toggle in pairs(toggles) do
-        if toggle:IsShown() and toggle.itemID then PaintState(toggle) end
+        if toggle.itemID and toggle:IsVisible() then PaintState(toggle) end
     end
-end, "WishToggle")
+end
+
+ns.Events:Register("GBIS_WISHLIST_CHANGED", RepaintShown, "WishToggle")
+ns.Events:Register("GBIS_OWNED_CHANGED", RepaintShown, "WishToggle")
+ns.Events:Register("GBIS_PHASE_CHANGED", RepaintShown, "WishToggle")
 
 local function AddTooltipLine(tooltip)
     if not (tooltip and tooltip.GetItem) then return end

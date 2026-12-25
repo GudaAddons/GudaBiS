@@ -68,6 +68,7 @@ local function NewFrame(name)
     function frame:SetScript(script, fn) self.scripts[script] = fn end
     function frame:GetScript(script) return self.scripts[script] end
     function frame:IsShown() return self.shown end
+    function frame:IsVisible() return self.shown end
     function frame:SetText(text) self.shownText = text end
     function frame:GetStringWidth() return #(rawget(self, "shownText") or "") * 6 end
     function frame:GetText() return self.shownText end
@@ -88,6 +89,7 @@ local function NewFrame(name)
     function frame:GetPoint() local point = rawget(self, "point"); if point then return unpack(point) end end
     function frame:SetTextColor(r, g, b) self.textColor = { r, g, b } end
     function frame:SetVertexColor(r, g, b) self.vertexColor = { r, g, b } end
+    function frame:SetAlpha(alpha) self.alpha = alpha end
     function frame:GetHighlightTexture()
         self.highlight = rawget(self, "highlight") or NewFrame()
         return self.highlight
