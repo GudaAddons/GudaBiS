@@ -419,6 +419,28 @@ function Lists:OffSpec()
     return roles and self:InCurrentBracket(self:Get(roles.os)) or nil
 end
 
+local function AddPlayed(out, seen, role, list)
+    if list and not seen[list] then
+        seen[list] = true
+        out[#out + 1] = { role = role, list = list }
+    end
+end
+
+-- Every list the character plays, once each (GB-167): the active talent group's MS
+-- (its default included) and OS, then the MS and OS chosen in every other group.
+-- Another group's default MS is not known (its tree is not), so it is left out.
+function Lists:PlayedLists()
+    local out, seen = {}, {}
+    AddPlayed(out, seen, "ms", self:MainSpec())
+    AddPlayed(out, seen, "os", self:OffSpec())
+    local char = Char()
+    for _, roles in pairs(char and char.roles or {}) do
+        if roles.ms then AddPlayed(out, seen, "ms", self:InCurrentBracket(self:Get(roles.ms))) end
+        if roles.os then AddPlayed(out, seen, "os", self:InCurrentBracket(self:Get(roles.os))) end
+    end
+    return out
+end
+
 -- "ms", "os" or nil for a list, as the panel labels it.
 function Lists:RoleOf(id)
     local os = self:OffSpec()

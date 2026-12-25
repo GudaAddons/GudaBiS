@@ -13,6 +13,8 @@
 --
 -- After the lists, the character's wishlist (GB-072): role "wish", no slot. A list
 -- match wins over the wishlist, so an item on both keeps its BiS / alt / OS label.
+-- Last, a tier token of the player's class (Tokens:Match, GB-167): token = true, the
+-- slot only once learned. Labelled "Tier token" / "OS tier token".
 --
 --   Match:Item(itemID[, includeOwned]) -> nil | { role = "ms"|"os"|"wish", rank = n, slot = INVSLOT }
 --     includeOwned: History labels an item the player just won, already in the bags
@@ -71,10 +73,11 @@ function Match:Item(itemID, includeOwned, link)
         end
     end
     if ns.Wishlist:Has(itemID) then return { role = "wish", rank = 1, upgrade = upgrade } end
-    return nil
+    return ns.Tokens:Match(itemID)
 end
 
 local function BaseLabel(match)
+    if match.token then return match.role == "os" and L.LABEL_TOKEN_OS or L.LABEL_TOKEN end
     if match.role == "wish" then return L.LABEL_WISH end
     if match.role == "ms" then
         if match.rank == 1 then return L.LABEL_BIS end

@@ -31,6 +31,7 @@ local DEFAULTS = {
         },
     },
     chars = {},
+    tokens = {},
     history = {
         raids = {},
         dungeons = {},

@@ -10,7 +10,8 @@
 --   - A raid-warning roll call from the master looter or the leader (not assistants):
 --     one /roll per announcement, 1-100 for MS, 1-99 for OS. Not while RCLootCouncil
 --     shows that item: that is a council vote, never answered for the player.
--- Wishlist items (GB-072) only alert: they are never rolled for. Nor are item-level
+-- Wishlist items (GB-072) only alert: they are never rolled for. Nor are tier tokens whose
+-- slot is not learned yet (GB-167): the piece they buy may be one the player has. Nor are item-level
 -- upgrades of an item the player already has (GB-065): Rule 4 never rolls on owned items.
 -- It never Passes. One chat line per action.
 --
@@ -31,14 +32,19 @@ AutoRoll.NEED, AutoRoll.GREED = ROLL_NEED, ROLL_GREED
 local pending = {}
 local lastCall = { message = nil, at = nil }
 
+local function Rollable(match)
+    return match ~= nil and not (match.token and not match.learned)
+end
+
 function AutoRoll.Decide(match, canNeed, canGreed)
-    if not match then return nil end
+    if not Rollable(match) then return nil end
     if match.role == "ms" then return canNeed and ROLL_NEED or nil end
     if match.role == "os" then return canGreed and ROLL_GREED or nil end
     return nil
 end
 
 function AutoRoll.RollRange(match)
+    if not Rollable(match) then return nil end
     if match.role == "ms" then return 100 end
     if match.role == "os" then return 99 end
     return nil

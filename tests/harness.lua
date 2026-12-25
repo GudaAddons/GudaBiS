@@ -223,6 +223,17 @@ function H.Install(opts)
     H.itemSubclass = {}
     H.itemStats = {}
     H.equipLoc = {}
+    H.quality = {}
+    H.itemSet = {}
+    H.tooltipLines = {}
+    _G.ITEM_CLASSES_ALLOWED = "Classes: %s"
+    _G.C_TooltipInfo = {
+        GetItemByID = function(itemID)
+            local lines = {}
+            for i, text in ipairs(H.tooltipLines[itemID] or {}) do lines[i] = { leftText = text } end
+            return { lines = lines }
+        end,
+    }
     H.cursor = nil
     _G.GetCursorInfo = function()
         if H.cursor then return "item", H.cursor end
@@ -334,7 +345,8 @@ function H.Install(opts)
     local itemFns = {
         GetItemInfo = function(itemID)
             if not H.cached[itemID] then return nil end
-            return "Item" .. itemID, "|cffa335ee|Hitem:" .. itemID .. "|h[Item" .. itemID .. "]|h|r", 4
+            return "Item" .. itemID, "|cffa335ee|Hitem:" .. itemID .. "|h[Item" .. itemID .. "]|h|r",
+                H.quality[itemID] or 4, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, H.itemSet[itemID]
         end,
         GetItemInfoInstant = function(itemID)
             return itemID, "Armor", "Plate", H.equipLoc[itemID] or "INVTYPE_HEAD", "icon" .. itemID,

@@ -51,6 +51,7 @@ Gear\Spec.lua
 Gear\Lists.lua
 Gear\Items.lua
 Gear\Owned.lua
+Gear\Tokens.lua
 Gear\Enchants.lua
 Gear\Match.lua
 Gear\GearPlanner.lua

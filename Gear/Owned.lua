@@ -6,6 +6,9 @@
 -- character's lists can still say "on <alt>". The bank is read only while it is open and
 -- kept from the last visit.
 --
+-- The bag scan also counts the player's tier tokens (Tokens:IsForMe, checked once per item)
+-- and hands both to Tokens:BagsScanned, which learns a token's slot (GB-167).
+--
 -- Scans are ID-only (GetInventoryItemID, C_Container.GetContainerItemID) and run on
 -- the batched events: PLAYER_EQUIPMENT_CHANGED, BAG_UPDATE_DELAYED, and the bank events
 -- while the bank is open. Each scan fires GBIS_OWNED_CHANGED once.
@@ -33,6 +36,7 @@ local FIRST_EQUIP_SLOT = 1
 local LAST_EQUIP_SLOT = 19
 
 local bankOpen = false
+local tokensHeld = {}
 
 local function Equippable(itemID)
     local _, _, _, _, _, classID = GetItemInfoInstant(itemID)
@@ -50,18 +54,23 @@ local function CharTable(name)
     return t
 end
 
-local function ScanBag(target, bag)
+local function ScanBag(target, bag, held)
     local api = C_Container
     for slot = 1, api.GetContainerNumSlots(bag) or 0 do
         local itemID = api.GetContainerItemID(bag, slot)
-        if itemID and Equippable(itemID) then target[itemID] = true end
+        if itemID and Equippable(itemID) then
+            target[itemID] = true
+        elseif itemID and held and ns.Tokens:IsForMe(itemID) then
+            held[itemID] = (held[itemID] or 0) + 1
+        end
     end
 end
 
-local function ScanBags(target, first, last, extra)
+local function ScanBags(target, first, last, extra, held)
     wipe(target)
-    if extra then ScanBag(target, extra) end
-    for bag = first, last do ScanBag(target, bag) end
+    if held then wipe(held) end
+    if extra then ScanBag(target, extra, held) end
+    for bag = first, last do ScanBag(target, bag, held) end
 end
 
 function Owned:ScanEquipped()
@@ -78,7 +87,8 @@ end
 function Owned:ScanBags()
     local bags = CharTable("bags")
     if not bags then return end
-    ScanBags(bags, 0, NUM_BAG_SLOTS or 4)
+    ScanBags(bags, 0, NUM_BAG_SLOTS or 4, nil, tokensHeld)
+    ns.Tokens:BagsScanned(bags, tokensHeld)
     ns.Events:Fire("GBIS_OWNED_CHANGED")
 end
 
