@@ -159,7 +159,7 @@ return function(T, H)
             or ns.Data:Get("HUNTER_SURVIVAL_MELEE:60:tier1")
         T.ok(melee ~= nil, "listed")
         T.eq(melee.tree, 3, "Survival tree")
-        T.eq(melee.set, "Melee Tier 1", "named")
+        T.eq(melee.set, "Tier 1", "named after its set")
         T.noErrors()
     end)
 
@@ -208,13 +208,17 @@ return function(T, H)
         T.noErrors()
     end)
 
-    T.case("with no tree name from the client, the list is labelled with the data's tree name", function()
+    T.case("with no tree name from the client, the spec is labelled with the data's tree name", function()
         local ns = Forever({ level = 60 })
         _G.C_SpecializationInfo.GetSpecializationInfo = function() return nil end
         _G.GetTalentTabInfo = nil
-        local list = ns.Data:Get("PALADIN_PROTECTION:60:Alliance")
         T.eq(ns.Spec:TreeName(2), nil, "client gives none")
-        T.eq(ns.Panel.ListLabel(list, ns.Spec:TreeName(2) or list.treeName), "Protection · BiS", "label")
+        for _, entry in ipairs(ns.Lists:SpecChoices()) do
+            if entry.spec == "PALADIN_PROTECTION" then
+                T.eq(ns.Panel.SpecLabel(entry, ns.Spec:TreeName(entry.tree)), "Protection", "label")
+            end
+        end
+        T.eq(ns.Panel.ListLabel(ns.Data:Get("PALADIN_PROTECTION:60:Alliance")), "BiS", "list named by its set")
         H.Slash("")
         T.noErrors()
     end)
@@ -232,7 +236,7 @@ return function(T, H)
         T.eq(ns.Lists:Current().id, "PALADIN_SHOCKADIN:60:preraid:Alliance", "Pre-Raid")
         local sets = {}
         for _, list in ipairs(ns.Lists:ChoicesFor("PALADIN_SHOCKADIN")) do sets[#sets + 1] = list.set end
-        T.eq(table.concat(sets, ","), "Shockadin Pre-Raid,Shockadin Pre-Raid (realistic),Shockadin Tier 1,Shockadin",
+        T.eq(table.concat(sets, ","), "Pre-Raid,Pre-Raid (realistic),Tier 1,BiS",
             "the spec's lists")
         local entry = { spec = "PALADIN_HOLY", tree = 1, treeName = "Holy" }
         T.eq(ns.Panel.SpecLabel(entry, nil), "Holy", "data's tree name when the client has none")

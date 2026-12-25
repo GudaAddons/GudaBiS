@@ -2,11 +2,12 @@
 -- Exactly one flavor's Data/<Flavor>/Lists.lua registers here per client. Shared code
 -- reads guide lists only through this module, never the generated table.
 --
--- A list: id ("SPEC:phase:set"; Forever "SPEC:cap[:set][:faction]"), spec, class, specID (nil where unmeasured), tree,
--- phase, set (the guide's tab name), faction (nil = both), url, updated,
--- items/enchants/gems/alts keyed by INVSLOT. A resistance list has anyPhase = true,
--- no phase and the id "SPEC:res:set"; it is offered in every phase, after that
--- phase's own lists.
+-- A list: id ("SPEC:phase:set"; Forever "SPEC:cap[:set][:faction]"), spec, class,
+-- specID (nil where unmeasured), tree, phase, set (the guide's tab name), faction
+-- (nil = both), url, updated, items/enchants/gems/alts keyed by INVSLOT, and on Forever
+-- treeName (the talent tab's English name, the label's fallback where the client gives
+-- none). A resistance list has anyPhase = true, no phase and the id "SPEC:res:set"; it
+-- is offered in every phase, after that phase's own lists.
 --
 -- phaseKind "level" (Forever, GB-152): the phases are level caps (20, 30 ... 60), and the
 -- default is the one that fits the character's level (Lists:Phase).
@@ -27,12 +28,13 @@ local byId = {}
 local bySpec = {}
 local phaseSet = {}
 
-local PAIR_FIRST = { [11] = 12, [13] = 14 }
+-- Ring and trinket pairs, first slot -> second; Lists reads them both ways.
+Data.PAIRS = { [11] = 12, [13] = 14 }
 
 local function SharePairAlts(list)
     local alts = list.alts
     if not alts then return end
-    for first, second in pairs(PAIR_FIRST) do
+    for first, second in pairs(Data.PAIRS) do
         if alts[first] and not alts[second] and list.items[second] then alts[second] = alts[first] end
     end
 end

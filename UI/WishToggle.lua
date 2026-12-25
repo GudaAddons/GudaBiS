@@ -98,18 +98,6 @@ local function AddTooltipLine(tooltip)
     end
 end
 
--- Retail draws item tooltips from tooltip data; the Classic flavors fire
--- OnTooltipSetItem. Whichever the client has is used.
-local function HookTooltips()
-    local processor = TooltipDataProcessor
-    local itemType = Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item
-    if processor and processor.AddTooltipPostCall and itemType then
-        processor.AddTooltipPostCall(itemType, AddTooltipLine)
-        return
-    end
-    for _, tooltip in ipairs({ GameTooltip, ItemRefTooltip }) do
-        if tooltip and tooltip.HookScript then tooltip:HookScript("OnTooltipSetItem", AddTooltipLine) end
-    end
-end
-
-ns.Events:Register("GBIS_INITIALIZED", HookTooltips, "WishToggle")
+ns.Events:Register("GBIS_INITIALIZED", function()
+    ns.Compat.HookItemTooltips(AddTooltipLine)
+end, "WishToggle")

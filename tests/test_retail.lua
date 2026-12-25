@@ -113,8 +113,8 @@ return function(T, H)
         T.eq(ns.Spec:ActiveTree(), 2, "the picked spec, not the most points")
         local list = ns.Lists:Current()
         T.eq(list and list.id, TOP_ID, "shown with no phase")
-        T.eq(ns.Panel.ListLabel(list, "Protection"),
-            "Protection · Top 50 M+  |cff808080" .. list.season .. "|r", "label with the season")
+        T.eq(ns.Panel.ListLabel(list),
+            "Top 50 M+  |cff808080" .. list.season .. "|r", "label with the season")
         local count = list.usage[1][1]
         T.eq(ns.Panel.UsageText(list, 1, 1), "Worn by " .. count .. " of the top 50 players", "#1")
         T.eq(ns.Panel.UsageText(list, 4, 1), nil, "nothing for the shirt slot")

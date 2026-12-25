@@ -10,9 +10,10 @@
 --   - A raid-warning roll call from the master looter or the leader (not assistants):
 --     one /roll per announcement, 1-100 for MS, 1-99 for OS. Not while RCLootCouncil
 --     shows that item: that is a council vote, never answered for the player.
--- Wishlist items (GB-072) only alert: they are never rolled for. Nor are tier tokens whose
--- slot is not learned yet (GB-167): the piece they buy may be one the player has. Nor are item-level
--- upgrades of an item the player already has (GB-065): Rule 4 never rolls on owned items.
+-- Wishlist items (GB-072) only alert: they are never rolled for. Nor are tier tokens
+-- whose slot is not learned yet (GB-167): the piece they buy may be one the player has.
+-- Nor are item-level upgrades of an item the player already has (GB-065): Rule 4 never
+-- rolls on owned items.
 -- It never Passes. One chat line per action.
 --
 --   AutoRoll.Decide(match, canNeed, canGreed) -> NEED | GREED | nil

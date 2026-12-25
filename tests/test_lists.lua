@@ -490,7 +490,7 @@ return function(T, H)
         group = 1
         T.eq(ns.Lists:MainSpec().id, custom.id, "first group kept")
         T.eq(ns.Lists:RoleOf(custom.id), "ms", "role")
-        local label = ns.Panel.ListLabel(custom, nil, "ms")
+        local label = ns.Panel.ListLabel(custom, "ms")
         T.ok(label:find("MS", 1, true) and label:find("Heal gear", 1, true), "tagged label")
     end)
 end

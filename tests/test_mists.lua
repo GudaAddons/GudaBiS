@@ -31,7 +31,7 @@ return function(T, H)
         T.eq(list.spec, "PALADIN_RETRIBUTION", "spec 3: Retribution")
         T.eq(list.set, "BiS", "the plain BiS set first")
         T.eq(list.author, "WoWSims", "credited")
-        T.ok(ns.Panel.ListLabel(list, "Retribution"):find("WoWSims", 1, true), "label names WoWSims")
+        T.ok(ns.Panel.ListLabel(list):find("WoWSims", 1, true), "label names WoWSims")
         T.eq(list.items[18], nil, "no ranged slot")
         T.ok(next(list.gems) ~= nil, "gems")
         _G.C_SpecializationInfo.GetSpecialization = function() return 2 end

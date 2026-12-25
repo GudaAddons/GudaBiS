@@ -327,9 +327,9 @@ class ForeverTest(unittest.TestCase):
         self.assertEqual(made["WARRIOR_FURY:20:Horde"]["items"][1], 6)
         self.assertEqual(made["WARRIOR_FURY:20:Horde"]["faction"], "Horde")
 
-    def test_shared_tab_specs_are_named(self):
+    def test_shared_tab_specs_keep_their_own_key_and_the_set_name(self):
         made = self.forever.lists_for("shockadin-paladin", self.context({"60": {"head": [1]}}, cls="paladin"), "d")
-        self.assertEqual((made[0]["spec"], made[0]["tree"], made[0]["set"]), ("PALADIN_SHOCKADIN", 1, "Shockadin"))
+        self.assertEqual((made[0]["spec"], made[0]["tree"], made[0]["set"]), ("PALADIN_SHOCKADIN", 1, "BiS"))
         made = self.forever.lists_for("feral-tank-druid", self.context({"60": {"head": [1]}}, cls="druid"), "d")
         self.assertEqual((made[0]["spec"], made[0]["tree"]), ("DRUID_FERAL_TANK", 2))
 
@@ -341,7 +341,7 @@ class ForeverTest(unittest.TestCase):
 
     def test_every_site_spec_maps_to_a_class_tab(self):
         self.assertEqual(len(self.forever.SPECS), 30)
-        for slug, (key, tree, _) in self.forever.SPECS.items():
+        for slug, (key, tree) in self.forever.SPECS.items():
             self.assertIn(tree, (1, 2, 3), slug)
             self.assertTrue(slug.endswith("-" + key.split("_")[0].lower()), slug)
 
@@ -384,7 +384,7 @@ class ForeverTest(unittest.TestCase):
         made = {m["id"]: m for m in self.forever.lists_for(
             "shockadin-paladin", self.set_context(gear_set, gear, (600,), cls="paladin"), "d")}
         horde = made["PALADIN_SHOCKADIN:60:tier1:Horde"]
-        self.assertEqual(horde["set"], "Shockadin Tier 1")
+        self.assertEqual(horde["set"], "Tier 1")
         self.assertEqual(horde["items"][1], 6, "no Alliance quest item")
         self.assertNotIn(17, horde["items"], "a two-hander takes the off hand")
         self.assertNotIn(17, horde["enchants"])

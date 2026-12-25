@@ -182,6 +182,7 @@ local function Add(link, winner, match)
         session.drops[#session.drops + 1] = {
             itemID = itemID, link = link, winner = winner, at = time(),
             role = match and match.role, rank = match and match.rank,
+            token = match and match.token or nil,
         }
     end
     Changed()

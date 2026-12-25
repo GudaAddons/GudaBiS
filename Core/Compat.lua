@@ -62,13 +62,17 @@ local function TalentTabInfo(tree)
     return tree, first, tonumber(third) or 0
 end
 
--- The player's class name as the client shows it (UnitClass), and its male and female
--- forms where the client has them.
-local function IsClassName(name)
+-- The player's class name as the client shows it (UnitClass), then its male and female
+-- forms where the client has them (nil where it does not).
+function Compat.PlayerClassNames()
     local shown, class = UnitClass("player")
-    if name == shown then return true end
     local male, female = LOCALIZED_CLASS_NAMES_MALE, LOCALIZED_CLASS_NAMES_FEMALE
-    return class ~= nil and ((male and male[class] == name) or (female and female[class] == name))
+    return shown, class and male and male[class], class and female and female[class]
+end
+
+local function IsClassName(name)
+    local shown, male, female = Compat.PlayerClassNames()
+    return name == shown or name == male or name == female
 end
 
 -- WoW: Forever answers C_SpecializationInfo.GetSpecializationInfo without a spec (author,
@@ -87,6 +91,59 @@ function Compat.TalentTree(tree)
         end
     end
     return TalentTabInfo(tree)
+end
+
+-- An item's tooltip lines (left column), for reading what only the tooltip says (a tier
+-- token's "Classes:" line, GB-167). Tooltip data where the client has it (Retail engine:
+-- Forever, MoP, Retail), else a hidden tooltip, given its owner on every read (one that
+-- lost it shows no lines). Nil while the item's tooltip is empty (data not loaded).
+local scanTooltip
+local SCAN_TOOLTIP = "GudaBiSScanTooltip"
+
+local function DataLines(api, itemID)
+    local ok, data = pcall(api.GetItemByID, itemID)
+    local lines = ok and data and data.lines
+    if not lines or #lines == 0 then return nil end
+    local out = {}
+    for i, line in ipairs(lines) do out[i] = line.leftText or "" end
+    return out
+end
+
+function Compat.ItemTooltipLines(itemID)
+    local api = C_TooltipInfo
+    if api and api.GetItemByID then return DataLines(api, itemID) end
+    scanTooltip = scanTooltip or CreateFrame("GameTooltip", SCAN_TOOLTIP, nil, "GameTooltipTemplate")
+    if not (scanTooltip.SetOwner and scanTooltip.NumLines) then return nil end
+    scanTooltip:SetOwner(UIParent, "ANCHOR_NONE")
+    scanTooltip:SetItemByID(itemID)
+    local count = scanTooltip:NumLines()
+    if count == 0 then return nil end
+    local out = {}
+    for i = 1, count do
+        local left = _G[SCAN_TOOLTIP .. "TextLeft" .. i]
+        out[i] = left and left:GetText() or ""
+    end
+    return out
+end
+
+-- fn(tooltip) after an item tooltip is drawn: Retail-engine clients draw them from
+-- tooltip data, the Classic flavors fire OnTooltipSetItem. Whichever the client has.
+function Compat.HookItemTooltips(fn)
+    local processor = TooltipDataProcessor
+    local itemType = Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item
+    if processor and processor.AddTooltipPostCall and itemType then
+        processor.AddTooltipPostCall(itemType, fn)
+        return
+    end
+    for _, tooltip in ipairs({ GameTooltip, ItemRefTooltip }) do
+        if tooltip and tooltip.HookScript then tooltip:HookScript("OnTooltipSetItem", fn) end
+    end
+end
+
+-- Asks the client to load an item's data (GetItemInfo answers once it has).
+function Compat.RequestItem(itemID)
+    local api = C_Item
+    if api and api.RequestLoadItemDataByID then api.RequestLoadItemDataByID(itemID) end
 end
 
 -- A character name without the realm when it is the player's realm (Ambiguate);

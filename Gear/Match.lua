@@ -11,10 +11,11 @@
 -- walked on each call (16 slots and their alternatives) instead of keeping an index
 -- that would need rebuilding on every list, phase or talent change.
 --
--- After the lists, the character's wishlist (GB-072): role "wish", no slot. A list
--- match wins over the wishlist, so an item on both keeps its BiS / alt / OS label.
--- Last, a tier token of the player's class (Tokens:Match, GB-167): token = true, the
--- slot only once learned. Labelled "Tier token" / "OS tier token".
+-- Then a tier token of the player's class (Tokens:Match, GB-167): token = true, the slot
+-- only once learned, labelled "Tier token" / "OS tier token"; before the wishlist, so a
+-- wished token still names its slot and can be auto-rolled. Last, the character's
+-- wishlist (GB-072): role "wish", no slot. A list match wins over both, so an item on a
+-- list and the wishlist keeps its BiS / alt / OS label.
 --
 --   Match:Item(itemID[, includeOwned]) -> nil | { role = "ms"|"os"|"wish", rank = n, slot = INVSLOT }
 --     includeOwned: History labels an item the player just won, already in the bags
@@ -72,8 +73,10 @@ function Match:Item(itemID, includeOwned, link)
             return { role = role, rank = rank, slot = slot, upgrade = upgrade }
         end
     end
+    local token = ns.Tokens:Match(itemID)
+    if token then return token end
     if ns.Wishlist:Has(itemID) then return { role = "wish", rank = 1, upgrade = upgrade } end
-    return ns.Tokens:Match(itemID)
+    return nil
 end
 
 local function BaseLabel(match)

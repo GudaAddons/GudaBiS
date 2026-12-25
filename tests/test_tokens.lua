@@ -1,6 +1,6 @@
 -- GB-167: tier tokens. A token of the player's class matches while a list the character
 -- plays (MS and OS of every talent group) is missing a set piece; its slot is learned
--- from a trade-in; auto-roll waits for a learned slot.
+-- from a trade-in at an NPC; auto-roll waits for a learned slot.
 
 return function(T, H)
     local TOKEN, OTHER_CLASS, HOLY_GLOVES, PROT_GLOVES, RET_GLOVES, HOLY_HELM = 900, 901, 500, 501, 502, 510
@@ -36,7 +36,12 @@ return function(T, H)
         CustomList(ns, "Retribution", { [10] = RET_GLOVES })
         ns.Lists:ToggleRole("ms", holy.id)
         ns.Lists:ToggleRole("os", prot.id)
+        ns.Tokens:IsForMe(TOKEN)
         return ns, holy, prot
+    end
+
+    local function AtNpc()
+        H.Fire("GOSSIP_SHOW")
     end
 
     local function Bags(...)
@@ -49,6 +54,17 @@ return function(T, H)
         T.eq(ns.Tokens.ClassesIn("Classes: Paladin, Warrior"), "Paladin, Warrior", "list")
         T.eq(ns.Tokens.ClassesIn("Requires Level 60"), nil, "other line")
         T.eq(ns.Tokens.ClassesIn(nil), nil, "no text")
+    end)
+
+    T.case("NamesClass compares whole names: a Hunter is not a Demon Hunter", function()
+        local ns = H.Boot()
+        local NamesClass = ns.Tokens.NamesClass
+        T.ok(not NamesClass("Demon Hunter, Warlock, Death Knight", "Hunter"), "Demon Hunter")
+        T.ok(NamesClass("Hunter, Rogue", "Hunter"), "Hunter")
+        T.ok(NamesClass("Chasseur de démons, Chasseresse", "Chasseur", "Chasseresse"), "female form")
+        T.ok(not NamesClass("Chasseur de démons", "Chasseur", "Chasseresse"), "French Demon Hunter")
+        T.ok(NamesClass("圣骑士，战士", "战士"), "Chinese separator")
+        T.ok(NamesClass("圣骑士、战士", "圣骑士"), "Chinese enumeration comma")
     end)
 
     T.case("a token is epic, not equippable, and names the player's class", function()
@@ -106,6 +122,7 @@ return function(T, H)
     T.case("a trade-in teaches the token's slot; then only that slot counts and auto-roll may Need", function()
         local ns = Paladin()
         Bags(TOKEN, HOLY_HELM)
+        AtNpc()
         H.clock = H.clock + 1
         Bags(HOLY_HELM, PROT_GLOVES)
         T.eq(ns.db.tokens[TOKEN], 10, "learned: hands")
@@ -120,6 +137,7 @@ return function(T, H)
 
     T.case("a piece that arrives after the window, or a non-set item, teaches nothing", function()
         local ns = Paladin()
+        AtNpc()
         Bags(TOKEN)
         H.clock = H.clock + 1
         Bags()
@@ -132,6 +150,64 @@ return function(T, H)
         H.clock = H.clock + 1
         Bags(700)
         T.eq(ns.db.tokens[TOKEN], nil, "not a set piece")
+        T.noErrors()
+    end)
+
+    T.case("away from an NPC, or with the bank open, a token leaving teaches nothing", function()
+        local ns = Paladin()
+        Bags(TOKEN)
+        H.clock = H.clock + 1
+        Bags(PROT_GLOVES)
+        T.eq(ns.db.tokens[TOKEN], nil, "no NPC: moved or sold, not traded")
+        Bags(TOKEN)
+        AtNpc()
+        H.Fire("BANKFRAME_OPENED")
+        Bags(PROT_GLOVES)
+        T.eq(ns.db.tokens[TOKEN], nil, "put in the bank")
+        H.Fire("BANKFRAME_CLOSED")
+        H.Fire("GOSSIP_CLOSED")
+        T.noErrors()
+    end)
+
+    T.case("the bag scan never judges an item: only tokens already seen count", function()
+        local ns = Paladin()
+        Token(904, "Paladin")
+        Bags(904)
+        T.ok(not ns.Tokens:Known(904), "not judged by the scan")
+        T.ok(ns.Tokens:IsForMe(904), "judged when it drops or is hovered")
+        T.ok(ns.Tokens:Known(904), "then known")
+        T.noErrors()
+    end)
+
+    T.case("/gbis tokens reset forgets the learned slots", function()
+        local ns = Paladin()
+        ns.db.tokens[TOKEN] = 10
+        H.Slash("tokens reset")
+        T.eq(next(ns.db.tokens), nil, "forgotten")
+        T.noErrors()
+    end)
+
+    T.case("a learned token on the wishlist still names its slot and can be rolled", function()
+        local ns = Paladin()
+        ns.db.tokens[TOKEN] = 10
+        ns.Wishlist:Add(TOKEN)
+        local match = ns.Match:Item(TOKEN)
+        T.ok(match and match.token, "token, not wishlist")
+        T.eq(match.slot, 10, "slot")
+        T.eq(ns.AutoRoll.Decide(match, true, true), ns.AutoRoll.NEED, "Need")
+        T.noErrors()
+    end)
+
+    T.case("History labels a token drop as a tier token", function()
+        local ns = Paladin()
+        H.SetGroup(true)
+        H.instance = { "Hyjal", "raid", "", 9001 }
+        H.Fire("PLAYER_ENTERING_WORLD", false, false)
+        H.Fire("CHAT_MSG_LOOT", "Boss receives loot: |cffa335ee|Hitem:" .. TOKEN .. "::::::::60:::::|h[Token]|h|r.")
+        local sessions = ns.History:Sessions("raids")
+        local drop = sessions[1] and sessions[1].drops[1]
+        T.ok(drop and drop.token, "token kept")
+        T.eq(drop and ns.Match.Label(drop), "Tier token", "label")
         T.noErrors()
     end)
 end

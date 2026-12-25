@@ -16,9 +16,13 @@ local addonName, ns = ...
 local Lists = ns:RegisterModule("Lists")
 
 local CUSTOM_PREFIX = "custom:"
+local NO_ROLES = {}
 
--- Ring and trinket slots come in pairs that share their candidates.
-local PAIR = { [11] = 12, [12] = 11, [13] = 14, [14] = 13 }
+-- Ring and trinket slots come in pairs that share their candidates (Data.PAIRS, both ways).
+local PAIR = {}
+for first, second in pairs(ns.Data.PAIRS) do
+    PAIR[first], PAIR[second] = second, first
+end
 
 local function Char()
     return ns.Database:Char()
@@ -419,26 +423,33 @@ function Lists:OffSpec()
     return roles and self:InCurrentBracket(self:Get(roles.os)) or nil
 end
 
-local function AddPlayed(out, seen, role, list)
-    if list and not seen[list] then
-        seen[list] = true
-        out[#out + 1] = { role = role, list = list }
+local playedRoles, playedLists = {}, {}
+
+local function AddPlayed(role, list)
+    if not list then return end
+    for _, seen in ipairs(playedLists) do
+        if seen == list then return end
     end
+    playedRoles[#playedRoles + 1] = role
+    playedLists[#playedLists + 1] = list
 end
 
 -- Every list the character plays, once each (GB-167): the active talent group's MS
 -- (its default included) and OS, then the MS and OS chosen in every other group.
 -- Another group's default MS is not known (its tree is not), so it is left out.
+-- Returns two parallel arrays, roles and lists, shared and valid until the next call
+-- (asked per token drop: no table per call, Rule 1).
 function Lists:PlayedLists()
-    local out, seen = {}, {}
-    AddPlayed(out, seen, "ms", self:MainSpec())
-    AddPlayed(out, seen, "os", self:OffSpec())
+    wipe(playedRoles)
+    wipe(playedLists)
+    AddPlayed("ms", self:MainSpec())
+    AddPlayed("os", self:OffSpec())
     local char = Char()
-    for _, roles in pairs(char and char.roles or {}) do
-        if roles.ms then AddPlayed(out, seen, "ms", self:InCurrentBracket(self:Get(roles.ms))) end
-        if roles.os then AddPlayed(out, seen, "os", self:InCurrentBracket(self:Get(roles.os))) end
+    for _, roles in pairs(char and char.roles or NO_ROLES) do
+        if roles.ms then AddPlayed("ms", self:InCurrentBracket(self:Get(roles.ms))) end
+        if roles.os then AddPlayed("os", self:InCurrentBracket(self:Get(roles.os))) end
     end
-    return out
+    return playedRoles, playedLists
 end
 
 -- "ms", "os" or nil for a list, as the panel labels it.

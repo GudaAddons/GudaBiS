@@ -42,12 +42,10 @@ local RAID_WARNING_SOUND = 8959
 local ALERT_ART = ns.Theme.ICON_ALERT
 local SPARK_COORDS = { 0.00781250, 0.61718750, 0.00390625, 0.26953125 }
 
-local SLOT_LABELS = {
-    [1] = "HEADSLOT", [2] = "NECKSLOT", [3] = "SHOULDERSLOT", [15] = "BACKSLOT", [5] = "CHESTSLOT",
-    [9] = "WRISTSLOT", [10] = "HANDSSLOT", [6] = "WAISTSLOT", [7] = "LEGSSLOT", [8] = "FEETSLOT",
-    [11] = "FINGER0SLOT", [12] = "FINGER1SLOT", [13] = "TRINKET0SLOT", [14] = "TRINKET1SLOT",
-    [16] = "MAINHANDSLOT", [17] = "SECONDARYHANDSLOT", [18] = "RANGEDSLOT",
-}
+local SLOT_LABELS = {}
+for slot, name in pairs(ns.Theme.SLOT_NAMES) do
+    SLOT_LABELS[slot] = name:upper()
+end
 
 local function Setting(key)
     local alerts = ns.db and ns.db.settings.alerts

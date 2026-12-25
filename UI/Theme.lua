@@ -30,6 +30,15 @@ Theme.ROLE_TEXT = { ms = "|cff40ff40%s|r", os = "|cff40c0ff%s|r", wish = "|cffff
 Theme.BADGE_COLORS = { ms = { 1, 1, 1 }, os = { 0.55, 0.85, 1 }, wish = { 1, 0.6, 1 } }
 Theme.TITLE_COLORS = { ms = { 1, 0.82, 0 }, os = { 0.55, 0.85, 1 }, wish = { 1, 0.6, 1 } }
 
+-- Each INVSLOT's inventory slot name (GetInventorySlotInfo); upper-cased it is also the
+-- Blizzard global string naming the slot ("HEADSLOT" = "Head").
+Theme.SLOT_NAMES = {
+    [1] = "HeadSlot", [2] = "NeckSlot", [3] = "ShoulderSlot", [15] = "BackSlot", [5] = "ChestSlot",
+    [9] = "WristSlot", [10] = "HandsSlot", [6] = "WaistSlot", [7] = "LegsSlot", [8] = "FeetSlot",
+    [11] = "Finger0Slot", [12] = "Finger1Slot", [13] = "Trinket0Slot", [14] = "Trinket1Slot",
+    [16] = "MainHandSlot", [17] = "SecondaryHandSlot", [18] = "RangedSlot",
+}
+
 Theme.LOGO = "Interface\\AddOns\\GudaBiS\\Assets\\logo.png"
 Theme.ICON_ALERT = "Interface\\SpellActivationOverlay\\IconAlert"
 Theme.EMPTY_SLOT = "Interface\\PaperDoll\\UI-Backpack-EmptySlot"

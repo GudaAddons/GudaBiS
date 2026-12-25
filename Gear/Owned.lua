@@ -6,8 +6,9 @@
 -- character's lists can still say "on <alt>". The bank is read only while it is open and
 -- kept from the last visit.
 --
--- The bag scan also counts the player's tier tokens (Tokens:IsForMe, checked once per item)
--- and hands both to Tokens:BagsScanned, which learns a token's slot (GB-167).
+-- The bag scan also counts the tier tokens already recognised (Tokens:Known, a table
+-- lookup, never a tooltip) and hands both to Tokens:BagsScanned, which learns a token's
+-- slot (GB-167).
 --
 -- Scans are ID-only (GetInventoryItemID, C_Container.GetContainerItemID) and run on
 -- the batched events: PLAYER_EQUIPMENT_CHANGED, BAG_UPDATE_DELAYED, and the bank events
@@ -60,7 +61,7 @@ local function ScanBag(target, bag, held)
         local itemID = api.GetContainerItemID(bag, slot)
         if itemID and Equippable(itemID) then
             target[itemID] = true
-        elseif itemID and held and ns.Tokens:IsForMe(itemID) then
+        elseif itemID and held and ns.Tokens:Known(itemID) then
             held[itemID] = (held[itemID] or 0) + 1
         end
     end
@@ -71,6 +72,10 @@ local function ScanBags(target, first, last, extra, held)
     if held then wipe(held) end
     if extra then ScanBag(target, extra, held) end
     for bag = first, last do ScanBag(target, bag, held) end
+end
+
+function Owned:IsBankOpen()
+    return bankOpen
 end
 
 function Owned:ScanEquipped()

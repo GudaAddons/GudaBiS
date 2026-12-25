@@ -1,57 +1,58 @@
 -- Tier tokens (GB-167): a boss drops a token, not the set piece the guide lists, so the
 -- piece's item ID never matches. A token is recognised by its own data instead:
 --   - epic or better, not equippable (no equip location)
---   - its tooltip's "Classes:" line (Blizzard's ITEM_CLASSES_ALLOWED) names the player's
---     class as the client writes it (UnitClass, LOCALIZED_CLASS_NAMES_*), so it reads
---     the same in every language (RULES.md Rule 6)
--- Each item is checked once per session; an item whose data is not loaded yet is asked
--- again next time.
+--   - its tooltip's "Classes:" line (Blizzard's ITEM_CLASSES_ALLOWED) lists the player's
+--     class as the client writes it (Compat.PlayerClassNames), compared as whole names
+--     ("Hunter" is not "Demon Hunter"), so it reads the same in every language (Rule 6)
+-- An item is judged when it drops (Match) or is hovered, once per session; while its
+-- data or tooltip is not loaded it is judged again next time. Owned's bag scan only
+-- looks up the verdict (Tokens:Known), so it never reads a tooltip (Rule 1).
 --
 -- A token counts only for the lists the character plays: MS and OS of every talent group
 -- (Lists:PlayedLists; author, 2026-12-25: Holy and Protection gloves owned, no alert for
 -- a gloves token though Retribution's are missing). It matches while one of them has a
 -- set piece (the client's item set ID) in a tier slot that the character does not have
--- (Owned:Has). Which slot a token buys is not in its data: it is learned when the player
--- trades one in, as a token leaving the bags and a set piece arriving in them within
--- LEARN_WINDOW seconds, and kept account-wide in GudaBiS_DB.tokens[tokenID] = INVSLOT.
--- A learned token matches only that slot and names it; auto-roll rolls only for learned
--- tokens (AutoRoll.Decide).
+-- (Owned:Has). Those items are asked to load on entering the world, and when found not
+-- loaded, so the next drop can read them.
 --
---   Tokens:IsForMe(itemID) -> bool
+-- Which slot a token buys is not in its data: it is learned when the player trades one in
+-- at an NPC (a gossip, quest or merchant window open, the bank closed): a known token
+-- leaves the bags and a set piece arrives within LEARN_WINDOW seconds. Kept account-wide
+-- in GudaBiS_DB.tokens[tokenID] = INVSLOT; /gbis tokens reset forgets them. A learned
+-- token matches only that slot and names it; auto-roll rolls only for learned tokens.
+--
+--   Tokens:IsForMe(itemID) -> bool        Tokens:Known(itemID) -> bool (no lookup)
 --   Tokens:Match(itemID) -> nil | { role, rank = 1, slot (learned) | nil, token = true, learned = bool }
---   Tokens:BagsScanned(bags, held)   Owned's bag scan: equippable IDs, token counts
---   Tokens.ClassesIn(text) -> the class list of a "Classes:" line, or nil
+--   Tokens:BagsScanned(bags, held)       Owned's bag scan: equippable IDs, known token counts
+--   Tokens.ClassesIn(text), Tokens.NamesClass(list, ...)   pure, tested offline
 
 local addonName, ns = ...
+local L = ns.L
 
 local Tokens = ns:RegisterModule("Tokens")
+
+local GetItemInfo = ns.GetItemInfo
+local GetItemInfoInstant = ns.GetItemInfoInstant
 
 local QUALITY_EPIC = 4
 local LEARN_WINDOW = 10
 local SET_ID_RETURN = 16
+local NOT_EQUIPPABLE = { [""] = true, INVTYPE_NON_EQUIP_IGNORE = true }
 
 local TIER_SLOTS = { 1, 3, 5, 10, 7, 8, 9, 6 }
-local SLOT_OF_EQUIP_LOC = {
-    INVTYPE_HEAD = 1, INVTYPE_SHOULDER = 3, INVTYPE_CHEST = 5, INVTYPE_ROBE = 5, INVTYPE_WAIST = 6,
-    INVTYPE_LEGS = 7, INVTYPE_FEET = 8, INVTYPE_WRIST = 9, INVTYPE_HAND = 10,
-}
 local ROLES = { "ms", "os" }
+
+local NPC_OPEN = { "GOSSIP_SHOW", "QUEST_GREETING", "QUEST_DETAIL", "QUEST_PROGRESS", "QUEST_COMPLETE", "MERCHANT_SHOW" }
+local NPC_CLOSED = { "GOSSIP_CLOSED", "QUEST_FINISHED", "MERCHANT_CLOSED" }
 
 local verdicts = {}
 local classesPattern
-local scanTooltip
+local atNpc = false
+local seenBags, seenHeld
 local lastBags, lastHeld = {}, {}
-local scanned = false
 local spent, spentAt
 
-local function LearnedSlots()
-    local db = ns.db
-    if not db then return nil end
-    db.tokens = db.tokens or {}
-    return db.tokens
-end
-
--- "Classes: %s" as a Lua pattern that captures the list.
+-- The class list of a "Classes: %s" line, or nil.
 function Tokens.ClassesIn(text)
     if type(text) ~= "string" then return nil end
     if not classesPattern then
@@ -63,53 +64,31 @@ function Tokens.ClassesIn(text)
     return text:match(classesPattern)
 end
 
-local function NamesPlayerClass(list)
-    local shown, class = UnitClass("player")
-    local names = { shown, LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[class],
-        LOCALIZED_CLASS_NAMES_FEMALE and LOCALIZED_CLASS_NAMES_FEMALE[class] }
-    for i = 1, 3 do
-        local name = names[i]
-        if name and list:find(name, 1, true) then return true end
+-- Whether a class list names one of the given class names as a whole entry. Lists are
+-- comma separated; Chinese clients use "，" or "、".
+function Tokens.NamesClass(list, ...)
+    local normalized = list:gsub("，", ","):gsub("、", ",")
+    for entry in (normalized .. ","):gmatch("([^,]*),") do
+        local name = entry:match("^%s*(.-)%s*$")
+        for i = 1, select("#", ...) do
+            if name == select(i, ...) then return true end
+        end
     end
     return false
 end
 
--- The tooltip's left-hand lines: from tooltip data where the client has it (Retail
--- engine: Forever, MoP), else from a hidden tooltip.
-local function TooltipLines(itemID)
-    local api = C_TooltipInfo
-    if api and api.GetItemByID then
-        local ok, data = pcall(api.GetItemByID, itemID)
-        local out = {}
-        for _, line in ipairs(ok and data and data.lines or {}) do out[#out + 1] = line.leftText end
-        return out
-    end
-    if not scanTooltip then
-        scanTooltip = CreateFrame("GameTooltip", "GudaBiSTokenScan", nil, "GameTooltipTemplate")
-        if not (scanTooltip and scanTooltip.SetOwner and scanTooltip.NumLines) then return {} end
-        scanTooltip:SetOwner(UIParent, "ANCHOR_NONE")
-    end
-    if not scanTooltip.NumLines then return {} end
-    scanTooltip:ClearLines()
-    scanTooltip:SetItemByID(itemID)
-    local out = {}
-    for i = 1, scanTooltip:NumLines() do
-        local left = _G["GudaBiSTokenScanTextLeft" .. i]
-        out[#out + 1] = left and left:GetText() or nil
-    end
-    return out
-end
-
--- true / false, or nil while the item's data is not loaded.
+-- true / false, or nil while the item's data or tooltip is not loaded.
 local function Check(itemID)
-    local _, _, _, equipLoc = ns.GetItemInfoInstant(itemID)
-    if equipLoc and equipLoc ~= "" and equipLoc ~= "INVTYPE_NON_EQUIP_IGNORE" then return false end
-    local name, _, quality = ns.GetItemInfo(itemID)
+    local _, _, _, equipLoc = GetItemInfoInstant(itemID)
+    if not NOT_EQUIPPABLE[equipLoc or ""] then return false end
+    local name, _, quality = GetItemInfo(itemID)
     if not name then return nil end
     if (quality or 0) < QUALITY_EPIC then return false end
-    for _, text in ipairs(TooltipLines(itemID)) do
+    local lines = ns.Compat.ItemTooltipLines(itemID)
+    if not lines then return nil end
+    for _, text in ipairs(lines) do
         local list = Tokens.ClassesIn(text)
-        if list then return NamesPlayerClass(list) end
+        if list then return Tokens.NamesClass(list, ns.Compat.PlayerClassNames()) end
     end
     return false
 end
@@ -124,8 +103,22 @@ function Tokens:IsForMe(itemID)
     return verdict == true
 end
 
+function Tokens:Known(itemID)
+    return verdicts[itemID] == true
+end
+
+local function LearnedSlot(itemID)
+    local learned = ns.db and ns.db.tokens
+    return learned and learned[itemID]
+end
+
 local function IsSetPiece(itemID)
-    return (select(SET_ID_RETURN, ns.GetItemInfo(itemID))) ~= nil
+    local name = GetItemInfo(itemID)
+    if not name then
+        ns.Compat.RequestItem(itemID)
+        return false
+    end
+    return (select(SET_ID_RETURN, GetItemInfo(itemID))) ~= nil
 end
 
 local function Missing(list, slot)
@@ -134,20 +127,20 @@ local function Missing(list, slot)
 end
 
 local function MissingSlot(list, learned)
-    if learned then return Missing(list, learned) and learned or nil end
+    if learned then return Missing(list, learned) end
     for _, slot in ipairs(TIER_SLOTS) do
-        if Missing(list, slot) then return slot end
+        if Missing(list, slot) then return true end
     end
-    return nil
+    return false
 end
 
 function Tokens:Match(itemID)
     if not self:IsForMe(itemID) then return nil end
-    local learned = (LearnedSlots() or {})[itemID]
-    local played = ns.Lists:PlayedLists()
+    local learned = LearnedSlot(itemID)
+    local roles, lists = ns.Lists:PlayedLists()
     for _, role in ipairs(ROLES) do
-        for _, entry in ipairs(played) do
-            if entry.role == role and MissingSlot(entry.list, learned) then
+        for i, list in ipairs(lists) do
+            if roles[i] == role and MissingSlot(list, learned) then
                 return { role = role, rank = 1, slot = learned, token = true, learned = learned ~= nil }
             end
         end
@@ -155,20 +148,32 @@ function Tokens:Match(itemID)
     return nil
 end
 
--- A set piece's tier slot from its equip location, or nil.
-local function TierSlot(itemID)
-    local _, _, _, equipLoc = ns.GetItemInfoInstant(itemID)
-    local slot = SLOT_OF_EQUIP_LOC[equipLoc or ""]
-    return slot and IsSetPiece(itemID) and slot or nil
+local function RequestPlayedPieces()
+    local _, lists = ns.Lists:PlayedLists()
+    for _, list in ipairs(lists) do
+        for _, slot in ipairs(TIER_SLOTS) do
+            local itemID = list.items[slot]
+            if itemID and not GetItemInfo(itemID) then ns.Compat.RequestItem(itemID) end
+        end
+    end
 end
 
-local function Learn(newBags, now)
+-- A set piece's tier slot from its equip location, or nil.
+local function TierSlot(itemID)
+    local _, _, _, equipLoc = GetItemInfoInstant(itemID)
+    for _, slot in ipairs(TIER_SLOTS) do
+        if ns.Lists.FitsSlot(equipLoc, slot) then return IsSetPiece(itemID) and slot or nil end
+    end
+    return nil
+end
+
+local function Learn(bags, now)
     if not spent or now - spentAt > LEARN_WINDOW then return end
-    for itemID in pairs(newBags) do
+    for itemID in pairs(bags) do
         if not lastBags[itemID] then
             local slot = TierSlot(itemID)
             if slot then
-                LearnedSlots()[spent] = slot
+                ns.db.tokens[spent] = slot
                 ns:Debug("token", spent, "-> slot", slot)
                 spent = nil
                 return
@@ -177,19 +182,59 @@ local function Learn(newBags, now)
     end
 end
 
--- After each bag scan: a token of the player's that left the bags is remembered for
--- LEARN_WINDOW seconds, and the first new set piece in that time names its slot.
-function Tokens:BagsScanned(bags, held)
-    local now = GetTime()
-    if scanned then
-        for tokenID, count in pairs(lastHeld) do
-            if (held[tokenID] or 0) < count then spent, spentAt = tokenID, now end
-        end
-        Learn(bags, now)
-    end
-    scanned = true
+local function Remember(bags, held)
     wipe(lastBags)
     for itemID in pairs(bags) do lastBags[itemID] = true end
     wipe(lastHeld)
     for tokenID, count in pairs(held) do lastHeld[tokenID] = count end
 end
+
+-- After each bag scan. Only at an NPC (or while a spent token waits for its piece) are
+-- the bags compared and remembered; elsewhere this only keeps the scan's tables.
+function Tokens:BagsScanned(bags, held)
+    seenBags, seenHeld = bags, held
+    local now = GetTime()
+    if spent and now - spentAt > LEARN_WINDOW then spent = nil end
+    if not (atNpc or spent) then return end
+    if atNpc and not ns.Owned:IsBankOpen() then
+        for tokenID, count in pairs(lastHeld) do
+            if (held[tokenID] or 0) < count then spent, spentAt = tokenID, now end
+        end
+    end
+    Learn(bags, now)
+    Remember(bags, held)
+end
+
+local function OnNpcOpen()
+    if atNpc then return end
+    atNpc = true
+    if seenBags then Remember(seenBags, seenHeld) end
+end
+
+local function OnHover(tooltip)
+    if not (tooltip and tooltip.GetItem) then return end
+    local _, link = tooltip:GetItem()
+    local itemID = ns.Match.ItemIDFromLink(link)
+    if itemID then Tokens:IsForMe(itemID) end
+end
+
+ns.Events:Register("GBIS_INITIALIZED", function()
+    local events = ns.Events
+    for _, event in ipairs(NPC_OPEN) do events:Register(event, OnNpcOpen, "Tokens") end
+    for _, event in ipairs(NPC_CLOSED) do events:Register(event, function() atNpc = false end, "Tokens") end
+    events:Register("PLAYER_ENTERING_WORLD", RequestPlayedPieces, "Tokens")
+    ns.Compat.HookItemTooltips(OnHover)
+end, "Tokens")
+
+ns.SlashCommands:Register("tokens", function(args)
+    if (args[1] or ""):lower() ~= "reset" then
+        print(L.HELP_TOKENS)
+        return
+    end
+    local count = 0
+    for tokenID in pairs(ns.db.tokens) do
+        ns.db.tokens[tokenID] = nil
+        count = count + 1
+    end
+    ns:Print(string.format(L.TOKENS_RESET, count))
+end, L.HELP_TOKENS)

@@ -38,12 +38,12 @@ end
 local SLOT_SIZE = 32
 local ENCHANT_SIZE = 16
 local GEM_SIZE = 14
-local NAME_WIDTH = 132
+local NAME_WIDTH = 162
 local ROW_HEIGHT = 44
 local PADDING = 14
 local DROPDOWN_TOP = 28
 local PHASE_DROPDOWN_WIDTH = 90
-local SPEC_DROPDOWN_WIDTH = 100
+local SPEC_DROPDOWN_WIDTH = 120
 local ROLE_DROPDOWN_WIDTH = 60
 local HEADER_HEIGHT = 66
 local WEAPON_ROW_HEIGHT = 52
@@ -58,12 +58,7 @@ local UNKNOWN_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
 -- font file is kept, so every locale's alphabet still renders.
 local NAME_FONT_SIZE = 9
 
-local SLOT_NAMES = {
-    [1] = "HeadSlot", [2] = "NeckSlot", [3] = "ShoulderSlot", [15] = "BackSlot", [5] = "ChestSlot",
-    [9] = "WristSlot", [10] = "HandsSlot", [6] = "WaistSlot", [7] = "LegsSlot", [8] = "FeetSlot",
-    [11] = "Finger0Slot", [12] = "Finger1Slot", [13] = "Trinket0Slot", [14] = "Trinket1Slot",
-    [16] = "MainHandSlot", [17] = "SecondaryHandSlot", [18] = "RangedSlot",
-}
+local SLOT_NAMES = ns.Theme.SLOT_NAMES
 
 local TOGGLE_ICON = ns.Theme.LOGO
 local TAB_BACKGROUND = "Interface\\SpellBook\\SpellBook-SkillLineTab"
@@ -86,22 +81,15 @@ function Panel.SlotView(list, slot)
     }
 end
 
--- "Protection · Balanced set  by Zephan": the client's own tree name, the guide's tab
--- name, and in grey the guide's writer when the data names one (author, 2026-10-28). Top-player
--- lists (Retail) show their season there instead: "Protection · Top 50 M+  Midnight Season 2". A
--- custom list shows its own name. role ("ms"/"os") adds a coloured MS/OS tag.
+-- "Balanced set  by Zephan": the guide's tab name, and in grey the guide's writer when the
+-- data names one (author, 2026-10-28); the Spec dropdown beside it names the tree (GB-165).
+-- Top-player lists (Retail) show their season there instead: "Top 50 M+  Midnight Season 2".
+-- A custom list shows its own name. role ("ms"/"os") adds a coloured MS/OS tag.
 local ROLE_TEXT = ns.Theme.ROLE_TEXT
 local AUTHOR_TAG = "  |cff808080%s|r"
 
-function Panel.ListLabel(list, treeName, role)
-    local label
-    if list.custom then
-        label = list.name
-    elseif treeName and treeName ~= "" then
-        label = treeName .. " · " .. list.set
-    else
-        label = list.set
-    end
+function Panel.ListLabel(list, role)
+    local label = list.custom and list.name or list.set
     if not list.custom and list.author then
         label = label .. string.format(AUTHOR_TAG, string.format(L.LIST_BY, list.author))
     elseif not list.custom and list.season then
@@ -1048,7 +1036,7 @@ function Panel:Refresh()
 
     local listOptions = {}
     for i, list in ipairs(Lists:ChoicesFor(currentSpec)) do
-        listOptions[i] = { value = list.id, text = Panel.ListLabel(list, nil, Lists:RoleOf(list.id)) }
+        listOptions[i] = { value = list.id, text = Panel.ListLabel(list, Lists:RoleOf(list.id)) }
     end
     for _, action in ipairs(Panel.ListActions(current)) do listOptions[#listOptions + 1] = action end
     listDropdown:SetOptions(listOptions, current and current.id)

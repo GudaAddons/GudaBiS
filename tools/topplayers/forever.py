@@ -61,40 +61,41 @@ SOURCE = "wowtbc.gg (Warcraft Forever BiS lists)"
 PHASES = [20, 30, 40, 50, 60]
 DEFAULT_PHASE = 60
 
-# Site slug -> spec key (Era's keys), class, talent tab, and the list name shown after
-# the tree's name. Two specs on one tab need different names (author, 2026-11-11):
-# Shockadin after Holy, Feral DPS and Feral Tank on the second druid tab.
+# Site slug -> spec key (Era's keys) and talent tab. Two specs on one tab (Shockadin after
+# Holy, Feral DPS and Feral Tank on the second druid tab) are told apart by the Spec
+# dropdown's names (GB-165), so every list is named after its set alone: "BiS" while
+# levelling, "Pre-Raid" / "Pre-Raid (realistic)" / "Tier 1" at 60.
 SPECS = {
-    "balance-druid": ("DRUID_BALANCE", 1, "BiS"),
-    "feral-dps-druid": ("DRUID_FERAL", 2, "Feral DPS"),
-    "feral-tank-druid": ("DRUID_FERAL_TANK", 2, "Feral Tank"),
-    "restoration-druid": ("DRUID_RESTORATION", 3, "BiS"),
-    "beast-mastery-hunter": ("HUNTER_BEASTMASTERY", 1, "BiS"),
-    "marksmanship-hunter": ("HUNTER_MARKSMANSHIP", 2, "BiS"),
-    "survival-hunter": ("HUNTER_SURVIVAL", 3, "BiS"),
-    "survival-melee-hunter": ("HUNTER_SURVIVAL_MELEE", 3, "Melee"),
-    "arcane-mage": ("MAGE_ARCANE", 1, "BiS"),
-    "fire-mage": ("MAGE_FIRE", 2, "BiS"),
-    "frost-mage": ("MAGE_FROST", 3, "BiS"),
-    "holy-paladin": ("PALADIN_HOLY", 1, "BiS"),
-    "shockadin-paladin": ("PALADIN_SHOCKADIN", 1, "Shockadin"),
-    "protection-paladin": ("PALADIN_PROTECTION", 2, "BiS"),
-    "retribution-paladin": ("PALADIN_RETRIBUTION", 3, "BiS"),
-    "discipline-priest": ("PRIEST_DISCIPLINE", 1, "BiS"),
-    "holy-priest": ("PRIEST_HOLY", 2, "BiS"),
-    "shadow-priest": ("PRIEST_SHADOW", 3, "BiS"),
-    "assassination-rogue": ("ROGUE_ASSASSINATION", 1, "BiS"),
-    "combat-rogue": ("ROGUE_COMBAT", 2, "BiS"),
-    "subtlety-rogue": ("ROGUE_SUBTLETY", 3, "BiS"),
-    "elemental-shaman": ("SHAMAN_ELEMENTAL", 1, "BiS"),
-    "enhancement-shaman": ("SHAMAN_ENHANCEMENT", 2, "BiS"),
-    "restoration-shaman": ("SHAMAN_RESTORATION", 3, "BiS"),
-    "affliction-warlock": ("WARLOCK_AFFLICTION", 1, "BiS"),
-    "demonology-warlock": ("WARLOCK_DEMONOLOGY", 2, "BiS"),
-    "destruction-warlock": ("WARLOCK_DESTRUCTION", 3, "BiS"),
-    "arms-warrior": ("WARRIOR_ARMS", 1, "BiS"),
-    "fury-warrior": ("WARRIOR_FURY", 2, "BiS"),
-    "protection-warrior": ("WARRIOR_PROTECTION", 3, "BiS"),
+    "balance-druid": ("DRUID_BALANCE", 1),
+    "feral-dps-druid": ("DRUID_FERAL", 2),
+    "feral-tank-druid": ("DRUID_FERAL_TANK", 2),
+    "restoration-druid": ("DRUID_RESTORATION", 3),
+    "beast-mastery-hunter": ("HUNTER_BEASTMASTERY", 1),
+    "marksmanship-hunter": ("HUNTER_MARKSMANSHIP", 2),
+    "survival-hunter": ("HUNTER_SURVIVAL", 3),
+    "survival-melee-hunter": ("HUNTER_SURVIVAL_MELEE", 3),
+    "arcane-mage": ("MAGE_ARCANE", 1),
+    "fire-mage": ("MAGE_FIRE", 2),
+    "frost-mage": ("MAGE_FROST", 3),
+    "holy-paladin": ("PALADIN_HOLY", 1),
+    "shockadin-paladin": ("PALADIN_SHOCKADIN", 1),
+    "protection-paladin": ("PALADIN_PROTECTION", 2),
+    "retribution-paladin": ("PALADIN_RETRIBUTION", 3),
+    "discipline-priest": ("PRIEST_DISCIPLINE", 1),
+    "holy-priest": ("PRIEST_HOLY", 2),
+    "shadow-priest": ("PRIEST_SHADOW", 3),
+    "assassination-rogue": ("ROGUE_ASSASSINATION", 1),
+    "combat-rogue": ("ROGUE_COMBAT", 2),
+    "subtlety-rogue": ("ROGUE_SUBTLETY", 3),
+    "elemental-shaman": ("SHAMAN_ELEMENTAL", 1),
+    "enhancement-shaman": ("SHAMAN_ENHANCEMENT", 2),
+    "restoration-shaman": ("SHAMAN_RESTORATION", 3),
+    "affliction-warlock": ("WARLOCK_AFFLICTION", 1),
+    "demonology-warlock": ("WARLOCK_DEMONOLOGY", 2),
+    "destruction-warlock": ("WARLOCK_DESTRUCTION", 3),
+    "arms-warrior": ("WARRIOR_ARMS", 1),
+    "fury-warrior": ("WARRIOR_FURY", 2),
+    "protection-warrior": ("WARRIOR_PROTECTION", 3),
 }
 
 ARMOR_SLOTS = {
@@ -288,7 +289,7 @@ def faction_lists(ids, factions, build):
 
 def list_entry(slug, phase, tag, faction, updated, **fields):
     """One list's fields; its ID is SPEC:phase[:tag][:faction]."""
-    key, tree, _ = SPECS[slug]
+    key, tree = SPECS[slug]
     cls = key.split("_")[0]
     parts = [key, str(phase)] + ([tag] if tag else []) + ([faction] if faction else [])
     return {"id": ":".join(parts), "spec": key, "class": cls, "tree": tree,
@@ -370,7 +371,7 @@ def set_slots(gear_set, keep, two_handed, legendary_slot, known_enchants, report
 def lists_for(slug, context, updated, report=None):
     """The lists of one spec page's pageContext; report collects what was left out."""
     report = [] if report is None else report
-    key, _, set_name = SPECS[slug]
+    key = SPECS[slug][0]
     bis = context.get("bisList") or {}
     caps = bis.get("caps") or {}
     expected_class = key.split("_")[0].lower()
@@ -388,7 +389,7 @@ def lists_for(slug, context, updated, report=None):
         def leveling(faction, keep, cap=cap, phase=phase):
             items, alts = slots_for(cap, keep, two_handed)
             return items and list_entry(slug, phase, None, faction, updated,
-                                        set=set_name, items=items, alts=alts)
+                                        set="BiS", items=items, alts=alts)
         out += faction_lists({i for ranked in cap.values() for i in ranked}, factions, leveling)
 
     gear = {item["id"]: item for item in gear_data if "id" in item}
@@ -401,10 +402,9 @@ def lists_for(slug, context, updated, report=None):
         gear_set = bis.get(site_key)
         if not gear_set:
             continue
-        name = title if set_name == "BiS" else f"{set_name} {title}"
         notes = []
 
-        def level_60(faction, keep, gear_set=gear_set, name=name, tag=tag, order=order, notes=notes):
+        def level_60(faction, keep, gear_set=gear_set, name=title, tag=tag, order=order, notes=notes):
             items, alts, enchants = set_slots(gear_set, keep, two_handed, legendary_slot,
                                               known_enchants, notes)
             return items and list_entry(slug, GEAR_SET_PHASE, tag, faction, updated, set=name,

@@ -58,12 +58,11 @@ return function(T, H)
         T.eq(ns.Panel.SlotView(nil, 1).item, nil, "no list")
         T.eq(#ns.Panel.SlotView(list, 4).alts, 0, "shirt has no alts")
         local unsigned = { set = list.set }
-        T.eq(ns.Panel.ListLabel(unsigned, "Protection"), "Protection · Balanced set", "label")
-        T.eq(ns.Panel.ListLabel(unsigned, nil), "Balanced set", "label without tree name")
+        T.eq(ns.Panel.ListLabel(unsigned), "Balanced set", "label")
         T.ok(list.author ~= nil, "generated list names its writer")
-        T.eq(ns.Panel.ListLabel(list, "Protection"),
-            "Protection · Balanced set  |cff808080by " .. list.author .. "|r", "writer in grey")
-        T.eq(ns.Panel.ListLabel({ custom = true, name = "Mine", author = "x" }, nil), "Mine", "custom lists show no writer")
+        T.eq(ns.Panel.ListLabel(list),
+            "Balanced set  |cff808080by " .. list.author .. "|r", "writer in grey")
+        T.eq(ns.Panel.ListLabel({ custom = true, name = "Mine", author = "x" }), "Mine", "custom lists show no writer")
         T.eq(ns.Panel.PhaseLabel(4), "Phase 4", "phase")
         T.eq(ns.Panel.PhaseLabel(0), "Pre-raid", "pre-raid")
     end)
