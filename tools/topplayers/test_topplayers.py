@@ -128,6 +128,78 @@ class BuildListTest(unittest.TestCase):
         self.assertEqual(build.season_label("Mythic+ Dungeons (Midnight Season 2)"), "Midnight Season 2")
 
 
+class TwinkTest(unittest.TestCase):
+    """twink.py and forever.py: Mocha's level-19 twink guide -> lists (GB-170)."""
+
+    @classmethod
+    def setUpClass(cls):
+        import forever
+        import twink
+        cls.forever, cls.twink = forever, twink
+
+    @staticmethod
+    def item(item_id):
+        return f'<a href="https://www.wowhead.com/forever/item={item_id}/x" class="link">[I{item_id}]</a>'
+
+    @staticmethod
+    def spell(spell_id):
+        return f'<a href="https://www.wowhead.com/forever/spell={spell_id}">+5</a>'
+
+    def page(self):
+        i, s = self.item, self.spell
+        lines = [
+            "4. Druid", "Gear", "Resto:",
+            f"Head: {i(1)} / {i(2)} ({s(3956)}Engineering 150)",
+            f"Neck: A: {i(3)} / H: {i(4)}",
+            f"Ring 1: {i(5)}", f"Ring 2: {i(6)} / {i(7)}",
+            f"Quiver: {i(8)}",
+            "Use the staff for healing (Agi / AP) / more text.",
+            "Weapon choices:", f"With full Careful Aim: {i(9)} gives 68 AP.",
+            "Ret FC / Holy FC:", f"Main Hand: {i(10)}",
+            "Enchants", "Resto:", f"Head: {s(15389)}+150 Health", "Ranged: No enchant listed",
+            "Ret FC:", f"Main Hand: {s(22750)}", "Holy FC:", f"Main Hand: {s(20034)}",
+            "Quest Gear Route", "Resto:", f"Head: {i(99)}",
+            "5. Hunter", "Gear", "Mocha's Balanced Set:", f"Weapon: {i(20)}",
+            "Enchants", "Mocha's Balanced:", f"Weapon: {s(27837)}",
+        ]
+        return '<div class="bbWrapper">' + "<br />".join(lines) + "</div></article><article>" + i(500)
+
+    def test_guide_sets_slots_factions_and_enchants(self):
+        sets = self.twink.parse(self.page())
+        resto, ret_fc, holy_fc = sets["DRUID"]
+        self.assertEqual(resto["name"], "Resto")
+        self.assertEqual(resto["slots"][1], [(1, None), (2, None)])
+        self.assertEqual(resto["slots"][2], [(3, "Alliance"), (4, "Horde")])
+        self.assertNotIn(18, resto["slots"], "a quiver is no slot")
+        self.assertEqual(resto["enchants"], {1: 15389})
+        self.assertEqual((ret_fc["name"], holy_fc["name"]), ("Ret FC", "Holy FC"))
+        self.assertEqual(ret_fc["slots"], holy_fc["slots"], "one gear block, two sets")
+        self.assertEqual((ret_fc["enchants"][16], holy_fc["enchants"][16]), (22750, 20034))
+        self.assertEqual(len(sets["DRUID"]), 3, "no set from Weapon choices or the quest route")
+        hunter, = sets["HUNTER"]
+        self.assertEqual((hunter["name"], hunter["slots"][16], hunter["enchants"][16]),
+                         ("Balanced", [(20, None)], 27837))
+
+    def test_twink_lists_for_every_spec_of_the_class_per_faction(self):
+        sets = self.twink.parse(self.page())
+        made = {m["id"]: m for m in self.forever.twink_set_lists("DRUID", sets["DRUID"][0], 1, "d")}
+        specs = {m["spec"] for m in made.values()}
+        self.assertEqual(specs, {"DRUID_BALANCE", "DRUID_FERAL", "DRUID_FERAL_TANK", "DRUID_RESTORATION"})
+        horde = made["DRUID_RESTORATION:20:twink-resto:Horde"]
+        self.assertEqual(horde["items"][2], 4, "Horde's neck")
+        self.assertEqual(horde["items"][1], 1)
+        self.assertEqual(horde["alts"][1], [2])
+        self.assertEqual(horde["alts"][12], [7])
+        self.assertEqual((horde["set"], horde["twinkLevel"], horde["author"], horde["order"]),
+                         ("Twink 19 · Resto", 19, "Mocha", 1))
+        self.assertEqual(horde["enchants"], {1: 15389})
+        self.assertEqual(horde["url"], self.twink.URL)
+
+    def test_a_class_missing_from_the_guide_stops_the_build(self):
+        with self.assertRaises(self.forever.SourceError):
+            self.forever.twink_lists(self.twink.parse(self.page()), "d")
+
+
 if __name__ == "__main__":
     unittest.main()
 

@@ -6,7 +6,9 @@
 -- specID (nil where unmeasured), tree, phase, set (the guide's tab name), faction
 -- (nil = both), url, updated, items/enchants/gems/alts keyed by INVSLOT, and on Forever
 -- treeName (the talent tab's English name, the label's fallback where the client gives
--- none). A resistance list has anyPhase = true, no phase and the id "SPEC:res:set"; it
+-- none), author (the guide's writer, shown in grey), and on twink lists twinkLevel (the
+-- level they are for: Lists offers them first at it, after the bracket's own lists
+-- elsewhere; GB-170). A resistance list has anyPhase = true, no phase and the id "SPEC:res:set"; it
 -- is offered in every phase, after that phase's own lists.
 --
 -- phaseKind "level" (Forever, GB-152): the phases are level caps (20, 30 ... 60), and the

@@ -135,7 +135,7 @@ return function(T, H)
         local ns = Forever()
         local sets, enchanted = 0, 0
         for _, list in ipairs(ns.Data:All()) do
-            if list.order then
+            if list.order and not list.twinkLevel then
                 sets = sets + 1
                 if list.enchants and next(list.enchants) then enchanted = enchanted + 1 end
                 for slot in pairs(list.enchants or {}) do
@@ -145,7 +145,7 @@ return function(T, H)
                     T.ok(alt ~= list.items[12], "other ring not an alternative: " .. list.id)
                 end
             else
-                T.ok(list.enchants == nil, "leveling lists have no enchants: " .. list.id)
+                T.ok(list.enchants == nil or list.twinkLevel ~= nil, "leveling lists have no enchants: " .. list.id)
             end
         end
         T.eq(sets, 180, "3 sets x 30 specs x 2 factions")
@@ -240,6 +240,31 @@ return function(T, H)
             "the spec's lists")
         local entry = { spec = "PALADIN_HOLY", tree = 1, treeName = "Holy" }
         T.eq(ns.Panel.SpecLabel(entry, nil), "Holy", "data's tree name when the client has none")
+        T.noErrors()
+    end)
+
+    T.case("GB-170: at level 19 the twink lists come first; below and above they come after", function()
+        local ns = Forever({ level = 19 })
+        T.eq(ns.Lists:Phase(), 20, "level 20 bracket")
+        local current = ns.Lists:Current()
+        T.eq(current.twinkLevel, 19, "a twink list opens")
+        T.eq(current.spec, "PALADIN_PROTECTION", "for the spec played")
+        T.eq(current.set, "Twink 19 · Ret Spell Power", "the guide's first set")
+        T.eq(current.author, "Mocha", "credited")
+        T.ok(next(current.enchants) ~= nil, "with enchants")
+        local names = {}
+        for _, list in ipairs(ns.Lists:ChoicesFor("PALADIN_HOLY")) do names[#names + 1] = list.set end
+        T.eq(table.concat(names, ","),
+            "Twink 19 · Ret Spell Power,Twink 19 · Ret Strength / AP,Twink 19 · Holy,Twink 19 · Ret FC,Twink 19 · Holy FC,BiS",
+            "every set of the class under each spec, twink first")
+        T.eq(ns.Match:Item(current.items[1]).role, "ms", "the twink list is the default MS")
+        LevelUp(20)
+        T.eq(ns.Lists:Current().set, "BiS", "level 20: the bracket's own list")
+        local ns18 = Forever({ level = 18 })
+        local sets = {}
+        for _, list in ipairs(ns18.Lists:ChoicesFor("PALADIN_HOLY")) do sets[#sets + 1] = list.set end
+        T.eq(sets[1], "BiS", "level 18: BiS first")
+        T.eq(sets[#sets], "Twink 19 · Holy FC", "twink lists after it")
         T.noErrors()
     end)
 

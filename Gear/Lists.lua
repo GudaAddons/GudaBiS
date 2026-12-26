@@ -52,12 +52,15 @@ local function BracketFor(level)
     return phases[#phases] or ns.Data.defaultPhase
 end
 
--- Asked on every loot line (Match, through Phase), so the bracket is worked out once
--- and kept until PLAYER_LEVEL_UP brings a new level.
-local levelPhase
+-- Asked on every loot line (Match, through Phase), so the level and its bracket are
+-- worked out once and kept until PLAYER_LEVEL_UP brings a new level.
+local playerLevel, levelPhase
 
 function Lists:LevelPhase()
-    if not levelPhase then levelPhase = BracketFor(UnitLevel("player") or 0) end
+    if not levelPhase then
+        playerLevel = UnitLevel("player") or 0
+        levelPhase = BracketFor(playerLevel)
+    end
     return levelPhase
 end
 
@@ -67,11 +70,12 @@ end
 
 -- Only level-cap data listens for levels (RULES.md Rule 1; Data loads before Gear, so
 -- its kind is known here): the event carries the new level, which UnitLevel may not
--- show yet. GBIS_PHASE_CHANGED tells the views.
+-- show yet. GBIS_PHASE_CHANGED tells the views, on every level: twink lists change
+-- places at their level (GB-170) inside one bracket.
 local function OnLevelUp(_, level)
-    local before = levelPhase
-    levelPhase = BracketFor(tonumber(level) or UnitLevel("player") or 0)
-    if levelPhase ~= before then ns.Events:Fire("GBIS_PHASE_CHANGED") end
+    playerLevel = tonumber(level) or UnitLevel("player") or 0
+    levelPhase = BracketFor(playerLevel)
+    ns.Events:Fire("GBIS_PHASE_CHANGED")
 end
 
 ns.Events:Register("GBIS_INITIALIZED", function()
@@ -122,10 +126,42 @@ local function SortedCustoms()
     return out
 end
 
+-- Twink lists (GB-170, twinkLevel = 19) come first of their spec at that level, and
+-- after the spec's other lists at every other level; the rest keep the data's order.
+-- A spec's lists are next to each other in it (Data sorts by tree, then spec). Kept
+-- per data table and level, so the loot path asks it without making tables (Rule 1).
+local byTwinkLevel = setmetatable({}, { __mode = "k" })
+
+local function TwinkPlace(list, level)
+    if list.twinkLevel == level then return 1 end
+    return list.twinkLevel and 3 or 2
+end
+
+local function WithTwinksPlaced(lists, level)
+    local kept = byTwinkLevel[lists]
+    if kept and kept.level == level then return kept.out end
+    local out, first = {}, 1
+    while first <= #lists do
+        local last = first
+        while lists[last + 1] and lists[last + 1].spec == lists[first].spec do last = last + 1 end
+        for place = 1, 3 do
+            for i = first, last do
+                if TwinkPlace(lists[i], level) == place then out[#out + 1] = lists[i] end
+            end
+        end
+        first = last + 1
+    end
+    byTwinkLevel[lists] = { level = level, out = out }
+    return out
+end
+
 -- The guide lists of a phase for the player's class and faction (shared, read only).
 local function ClassLists(phase)
     local Spec = ns.Spec
-    return ns.Data:ForClass(Spec:PlayerClass(), phase, Spec:PlayerFaction())
+    local lists = ns.Data:ForClass(Spec:PlayerClass(), phase, Spec:PlayerFaction())
+    if not ByLevel() then return lists end
+    Lists:LevelPhase()
+    return WithTwinksPlaced(lists, playerLevel)
 end
 
 -- The guide lists of the selected phase for the player's class and faction, then the

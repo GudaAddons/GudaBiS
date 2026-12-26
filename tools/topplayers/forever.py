@@ -31,6 +31,13 @@ Rules (author, 2026-11-11):
 - a spec and level cap with any one-faction item becomes one list per faction, each
   without the other faction's items (the addon offers a list only to its faction)
 
+Level-19 twink sets (GB-170) come from Mocha's guide on the XPOff forum (twink.py reads
+it): every set of a class (Resto, FC ...) becomes a list in the level-20 bracket for
+each spec of that class, "Twink 19 · <set>", with its enchants, credited to the guide's
+writer (author). twinkLevel = 19 tells the addon to offer them first at that level and
+after the bracket's own list below it (twinks cannot turn XP off on Forever, so the
+level is the sign). A set with one faction's option becomes a list per faction.
+
 Pages are fetched one at a time, PAUSE seconds apart, and cached under DATA_DIR. The
 output is sorted, so an unchanged result gives no diff. Never edit it by hand (RULES.md
 Rule 7): change the tool and rerun it.
@@ -40,6 +47,7 @@ import argparse
 import datetime
 import json
 import os
+import re
 import sys
 import time
 import urllib.request
@@ -48,6 +56,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import build  # noqa: E402
+import twink  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 DATA_DIR = "/mnt/g/addon-data/GudaBis"
@@ -149,8 +158,11 @@ TREE_NAMES = {
     "WARRIOR": ("Arms", "Fury", "Protection"),
 }
 
-FIELD_ORDER = ["id", "spec", "class", "tree", "treeName", "phase", "set", "order", "faction", "url",
-               "updated", "items", "enchants", "alts"]
+FIELD_ORDER = ["id", "spec", "class", "tree", "treeName", "phase", "set", "order", "twinkLevel",
+               "faction", "author", "url", "updated", "items", "enchants", "alts"]
+
+# The bracket a twink level's lists go in: the lowest level cap at or above it.
+TWINK_PHASE = min(phase for phase in PHASES if phase >= twink.LEVEL)
 
 
 class SourceError(Exception):
@@ -414,6 +426,50 @@ def lists_for(slug, context, updated, report=None):
     return out
 
 
+def tag_of(name):
+    return "twink-" + "-".join(re.findall(r"[a-z0-9]+", name.lower()))
+
+
+def twink_set_lists(cls, gear_set, order, updated):
+    """A twink set's lists for every spec of the class: #1 of a slot is the guide's first
+    option the faction can take, the rest its alternatives."""
+    options = [o for found in gear_set["slots"].values() for o in found]
+    factions = [None] if all(f is None for _, f in options) else list(FACTIONS)
+    out = []
+    for faction in factions:
+        items, alts = {}, {}
+        for slot, found in gear_set["slots"].items():
+            ids = unique([i for i, f in found if faction is None or f in (None, faction)])
+            if ids:
+                items[slot] = ids[0]
+                if ids[1:]:
+                    alts[slot] = ids[1:]
+        for first, second in PAIRS:
+            if alts.get(first) and not alts.get(second):
+                alts[second] = []
+        enchants = {slot: spell for slot, spell in gear_set["enchants"].items() if slot in items}
+        for slug, (key, _) in sorted(SPECS.items()):
+            if key.split("_")[0] != cls:
+                continue
+            out.append(list_entry(slug, TWINK_PHASE, tag_of(gear_set["name"]), faction, updated,
+                                  set=f"Twink {twink.LEVEL} · {gear_set['name']}", order=order,
+                                  twinkLevel=twink.LEVEL, author=twink.AUTHOR, url=twink.URL,
+                                  items=items, alts=alts, enchants=enchants))
+    return out
+
+
+def twink_lists(sets, updated):
+    """Every class's twink lists from twink.parse's sets; a class without sets stops the build."""
+    out = []
+    for cls in sorted(TREE_NAMES):
+        found = sets.get(cls)
+        if not found:
+            raise SourceError(f"twink guide: no sets for {cls}")
+        for order, gear_set in enumerate(found, 1):
+            out += twink_set_lists(cls, gear_set, order, updated)
+    return out
+
+
 def render(lists, updated):
     labels = ", ".join(str(p) for p in PHASES)
     out = [
@@ -427,6 +483,8 @@ def render(lists, updated):
         f"-- Level {GEAR_SET_PHASE} also has the site's Pre-Raid, Pre-Raid (realistic) and Tier 1 sets, in",
         "-- that order (order), with enchants (spell IDs) and a legendary as its slot's first",
         "-- alternative; the first is the addon's default at that level.",
+        f"-- Level {TWINK_PHASE} also has the level-{twink.LEVEL} twink sets of Mocha's XPOff guide (twinkLevel),",
+        "-- each for every spec of its class, with enchants; offered first at that level.",
         "",
         "local addonName, ns = ...",
         "",
@@ -466,6 +524,21 @@ def fetch(slug, cache_dir, refresh):
     return context, True
 
 
+def fetch_twink(cache_dir, refresh):
+    """The twink guide's page, from the cache unless refresh; True when fetched."""
+    path = os.path.join(cache_dir, f"twink-{twink.LEVEL}.html")
+    if not refresh and os.path.exists(path):
+        with open(path, encoding="utf-8") as handle:
+            return handle.read(), False
+    request = urllib.request.Request(twink.URL, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        page = response.read().decode("utf-8")
+    os.makedirs(cache_dir, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(page)
+    return page, True
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--cache", default=os.path.join(DATA_DIR, "Forever", "cache"))
@@ -492,6 +565,14 @@ def main():
         names = {item["id"]: item.get("name") for item in gear}
         for item_id, faction in item_factions(gear).items():
             tagged[item_id] = (faction, names.get(item_id))
+    try:
+        page, was_fetched = fetch_twink(args.cache, args.refresh)
+        made = twink_lists(twink.parse(page), updated)
+    except Exception as error:  # noqa: BLE001 - report the guide and stop
+        sys.exit(f"error: twink guide: {error}")
+    fetched += was_fetched
+    print(f"ok twink guide: {len(made)} list(s)", file=sys.stderr)
+    lists += made
     report = os.path.join(args.cache, "..", "factions.txt")
     with open(report, "w", encoding="utf-8") as handle:
         for item_id, (faction, name) in sorted(tagged.items(), key=lambda e: (e[1][0], e[1][1] or "")):
